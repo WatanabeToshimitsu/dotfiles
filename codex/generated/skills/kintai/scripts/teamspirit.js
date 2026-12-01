@@ -22,7 +22,7 @@ window.ks = (() => {
   };
   const now = new Date();
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  // save() presses 登録 only for the dialog that the last successful fill() or allowance() prepared.
+  // save() presses 登録 only for the dialog that the last successful fill() prepared.
   let pending = null;
 
   const day = (date) => {
@@ -36,7 +36,6 @@ window.ks = (() => {
       realTime: hm(rec.real?.workRealTime || 0),
       location: (d.workLocations.find((l) => l.obj.Id === rec.workLocationId) || {}).obj?.Name || '',
       works: d.works.filter((w) => w.date === date).map((w) => `${w.job.code} ${hm(w.time)}`),
-      allowances: d.allowanceDetails.filter((a) => a.date === date).length,
       noteLength: note.length,
       noteLines: note ? note.split('\n').length : 0,
       warning: !!document.querySelector(`#dailyWorkCell${date} .pp_exclamatio2`),
@@ -97,41 +96,19 @@ window.ks = (() => {
     const noteLength = document.getElementById('empWorkTableNote').value.length;
     const ok = time.value === real && total === real && noteLength === note.length;
     if (!ok) return fail(`entry did not take: time ${time.value}, total ${total}, note ${noteLength}/${note.length}`);
-    pending = { date, kind: 'works' };
+    pending = date;
     return { ok, date, job: code, time: real, noteLength };
-  });
-
-  // Opens the allowance dialog and ticks every allowance at its default amount. Leaves it open for save().
-  const allowance = guarded(async (date) => {
-    const why = refuse(date) || (day(date).allowances && 'day already has allowances');
-    if (why) return { ok: false, why };
-    document.getElementById('allowanceButton' + date).click();
-    const dlg = await until(() => dialogs().find((e) => e.innerText.includes('手当登録')));
-    if (!dlg) return fail('allowance dialog did not open');
-    if (!dlg.innerText.includes(heading(date))) return fail('dialog shows another date');
-    const boxes = [...dlg.querySelectorAll('tbody input[type=checkbox]')].filter((c) => c.offsetParent !== null);
-    for (const c of boxes) if (!c.checked) c.click();
-    await sleep(300);
-    const ok = boxes.length > 0 && boxes.every((c) => c.checked);
-    if (!ok) return fail(`could not tick allowances: ${boxes.length} found`);
-    pending = { date, kind: 'allowances' };
-    return { ok, date, ticked: boxes.length };
   });
 
   const save = guarded(async (date) => {
     const dlg = dialogs()[0];
     if (!dlg) return { ok: false, why: 'no open dialog' };
-    if (pending?.date !== date || !dlg.innerText.includes(heading(date))) return fail('the open dialog was not prepared for this date');
-    const { kind } = pending;
+    if (pending !== date || !dlg.innerText.includes(heading(date))) return fail('the open dialog was not prepared for this date');
     pending = null;
     label(dlg, '登録').click();
     if (!(await until(() => !dialogs().length))) return { ok: false, why: 'dialog stayed open' };
-    const has = () => {
-      const s = day(date);
-      return s[kind].length || s[kind] > 0;
-    };
-    if (await until(has, 5000)) return { ok: true, saved: day(date) };
-    return { ok: false, why: `nothing saved in ${kind}`, saved: day(date) };
+    if (await until(() => day(date).works.length, 5000)) return { ok: true, saved: day(date) };
+    return { ok: false, why: 'nothing saved in works', saved: day(date) };
   });
 
   const month = () => ({
@@ -139,6 +116,6 @@ window.ks = (() => {
     days: [...document.querySelectorAll('tr[id^=dateRow]')].map((r) => day(r.id.replace('dateRow', ''))),
   });
 
-  return { month, day, fill, allowance, save, cancel };
+  return { month, day, fill, save, cancel };
 })();
 'ks ready';
