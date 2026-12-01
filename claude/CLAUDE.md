@@ -20,8 +20,7 @@
 
 - コード、コメント、技術文書は英語で書く。
 - 変更可能なコードは TDD の RED、GREEN、REFACTOR で進める。
-- Give `git push` a literal absolute repo path, such as `rtk proxy git -C /absolute/repo push origin topic`, even when `workdir` is set; Codex shell hooks may see only the command and session cwd.
-- For Codex CLI PR creation, use an absolute `--body-file` path.
+- Give every `git push` a literal absolute repo path.
 - Before every PR, including a Draft, follow `delivery-workflow` step 8. In Codex, also finish inspection and get explicit user authorization before a PR tool call, as hook warnings cannot pause it.
 - Run long-lived Node processes such as dev servers, watchers, and Storybook with `launchgate run -- <command>`; `agent-browser` already does. Give a dev server its port with `--port <port>`; launchgate waits up to an hour for another checkout's server to free it, so do not ask first, and stop your server when your check ends. If launchgate refuses for memory, stop idle servers and browsers you started and retry; never bypass it.
 - For browser work, drive the user's own Chrome through Claude in Chrome first, so their logins carry over, despite the agent-browser skill's preference for itself. Exceptions: a high-risk environment follows the [browser login rule](rules/web/browser-login.md), `ticket` keeps `ticket-browser`, and `evidence-video` keeps agent-browser for recording. Otherwise use agent-browser, under the browser login rule, only when Claude in Chrome is unavailable.
@@ -37,18 +36,9 @@
 Read the [goal guidance](skills/delivery-workflow/references/goals.md) near the start, or once the size becomes clear, for work likely to span multiple PRs, need substantial investigation, take about an hour or more, or need staged planning; also for goal requests and feedback on a pending plan handoff, even in a later chat. Re-read it on goal activation and completion, before drafting goals or plan updates, and after compaction mid-goal.
 If it is unreadable, say so, stop dependent goal drafting and handoffs, continue independent authorized work, and never rebuild its rules from memory.
 
-# Claude Code Configuration Scope
+# Claude Code maintenance
 
-- Default Claude Code skills, commands, settings, hooks, and permission rules to
-  user scope unless the user explicitly requests project or local scope.
-  In dotfiles, keep managed sources under `claude/` for the existing installation
-  flow to distribute to `~/.claude/`.
-- Before proposing an allowlist entry, read the effective user/project/local
-  permission rules in `~/.claude/settings.json`, `.claude/settings.json`, and
-  `.claude/settings.local.json` or `/permissions`. Do not add an entry already
-  covered by an existing wildcard.
-- Scope determines placement. Follow the request and existing approval procedures
-  when editing permissions or applying changes to the user profile.
+Before configuring Claude Code, proposing a permission, or recording feedback in Claude auto memory, read the relevant section of [Claude configuration and feedback](skills/delivery-workflow/references/claude-maintenance.md).
 
 # コメント
 
@@ -80,12 +70,6 @@ If it is unreadable, say so, stop dependent goal drafting and handoffs, continue
 - 大量ログは要約またはファイルへ退避し、main conversation に戻さない。
 - 同じタスクの履歴が実作業を妨げる場合だけ `/compact`、無関係なタスクへ移る場合だけ `/clear` を短く提案する。
 - After compaction or when picking up another session's work, do not redo work recorded as verified; recheck only the claims the next action depends on.
-
-# Auto Memory
-
-- `feedback` を記録したら、`metadata` へ `promoted` を書く。値は昇格先のリポジトリ相対パス、または意図的に昇格しない場合は `none`。
-- 昇格先は `CLAUDE.md`、`claude/CLAUDE.md`、`claude/rules/`、`claude/skills/`、または指摘を強制するテストか hook（`test/`、`claude/hooks/`）のいずれか。同じ指摘が 2 回以上あり、テストか hook で防げるなら、文章より先にそちらを選ぶ。memory 自体は Claude Code しか読まないため、他のエージェントへ効くのは昇格後。
-- 未昇格の `feedback` は `dotfiles-doctor.sh` が候補として報告する。
 
 # コミュニケーション
 

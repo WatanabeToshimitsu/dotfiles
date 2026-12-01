@@ -60,6 +60,7 @@ MANIFEST_CLAUDE_FILES=(
   agents/sonnet-worker.md
   skills/code-review/SKILL.md
   skills/delivery-workflow/SKILL.md
+  skills/delivery-workflow/references/claude-maintenance.md
   skills/delivery-workflow/references/recovery.md
   skills/delivery-workflow/references/invocation.md
   skills/delivery-workflow/references/scheduled-work.md
