@@ -30,7 +30,9 @@ still run.
    Do not add intermediate variables, conversions, or test cases beyond what
    the requested behavior requires.
 7. After C handback, stage explicit files, commit logical units, and push
-   normally.
+   normally. For every `git push`, pass the literal absolute repository path,
+   even with a working directory set, e.g. `rtk proxy git -C /absolute/repo push origin topic`.
+   Codex shell hooks may see only the command and session working directory.
    Delegated C implementers do not commit or push.
    After each authorized push, identify CI runs/checks for the repository,
    branch, and exact pushed HEAD. Set a finite watch deadline before starting.
@@ -65,6 +67,7 @@ still run.
    findings, uninspected scope, or out-of-scope content remain. In Codex, reuse
    explicit continuing authorization within its stated scope and limits after
    inspection; ask only for missing authorization or remaining inspection concerns.
+   When creating a PR with `gh` in Codex, use an absolute `--body-file` path.
    One-PR consent never becomes continuing consent. Stop on unresolved sensitive
    findings or runtime rejection, and never evade native checks. Follow the
    [publication guidance](https://github.com/WatanabeToshimitsu/dotfiles/blob/main/docs/pr-approval.md).
