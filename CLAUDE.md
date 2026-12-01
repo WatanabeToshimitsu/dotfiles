@@ -30,6 +30,14 @@ bash install.sh --symlinks-only
 - All tool-dependent aliases use `command -v` guards so `.zshrc` loads safely without those tools installed
 - PR and issue bodies are written in Japanese, because they are read for review. Commit messages, titles, code, and comments stay in English
 
+## Agent harness changes
+
+Adopt a new or restored agent instruction or harness mechanism only if adding
+it improves a predefined, observable outcome. Run the same task with and
+without it, holding the model or runtime, tools and other instructions fixed.
+Record both outcomes in the issue or PR. For prompts, see the
+[instruction evals](claude/skills/delivery-workflow/references/improvement-loop.md#instruction-changes).
+
 ## Parallel Agents
 
 More than one agent (Claude Code and Codex/GPT) works these issues at the same
