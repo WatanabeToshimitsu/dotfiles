@@ -1,18 +1,19 @@
 ---
 name: kintai
-description: Fill a month's TeamSpirit work-hour entries (工数, 作業報告, commuter allowance) from evidence of the work actually done, after the user approves a draft. Use when the user asks to do 勤怠, 工数入力, or the month-end TeamSpirit entries.
+description: Fill a month's TeamSpirit work-hour entries (工数, 作業報告) from evidence of the work actually done, after the user approves a draft. Use when the user asks to do 勤怠, 工数入力, or the month-end TeamSpirit entries.
 ---
 
 # Kintai (TeamSpirit month-end entries)
 
-Each workday needs three entries on the TeamSpirit attendance page: hours on a
-job (工数), a work report (作業報告), and, on office days, the commuter
-allowance (手当). Clock-in and clock-out times are already there; leave them.
+Each workday needs two entries on the TeamSpirit attendance page: hours on a
+job (工数) and a work report (作業報告). Clock-in and clock-out times are
+already there; leave them. Leave the commuter allowance (手当) alone; the
+user does not claim it.
 
 `reference.md` next to this file is machine-local: gitignored and absent from
 the symlink manifest, because this repository is public. It holds the page
-URL, job codes, the allowance rule, the evidence sources, the draft
-directory, and the report style. Read it before the first browser call. If it
+URL, job codes, the evidence sources, the draft directory, and the report
+style. Read it before the first browser call. If it
 is missing, create it from `reference.example.md` together with the user.
 
 ## Rules
@@ -24,8 +25,7 @@ is missing, create it from `reference.example.md` together with the user.
   the days and values in that draft only.
 - Skip non-workdays, days after today, and days that already have hours or
   a report. List every partly filled day for the user: hours without a
-  report, a report without hours, or an allowance day without the
-  allowance.
+  report, or a report without hours.
 - Never press 承認申請 (the monthly submission). It is the user's.
 - Do not use a Notion connector for this skill, including its calendar tools:
   the team does not want connectors reading its workspace. Open only the
@@ -37,7 +37,7 @@ Open the attendance page URL from reference.md in Claude in Chrome. It
 redirects to the Visualforce domain, where the page's own JavaScript can be
 read. Paste `scripts/teamspirit.js` into one `javascript_tool` call, then
 call `ks.month()`. It lists each day of the shown month with its kind, real
-work time, work location, saved jobs, allowance count, and report length.
+work time, work location, saved jobs, and report length.
 Switch months with the page's `<<前月` and `次月>>` buttons; `ks` survives the
 switch, but paste it again after a reload.
 
@@ -71,8 +71,7 @@ report, and not after today.
 ## 3. Draft and approval
 
 Write `<draft directory>/<YYYY-MM>-draft.md` (directory from reference.md).
-Put the shared values first: job, location and allowance, clock times left
-as they are. Then, per target day, a code block holding the exact report
+Put the shared values first: job, clock times left as they are. Then, per target day, a code block holding the exact report
 text and one line naming its evidence. Follow the report style in
 reference.md. Mark a day without evidence `根拠なし: 自分で書く` and leave its
 block empty.
@@ -80,7 +79,6 @@ block empty.
 - Job: the default from reference.md. If reference.md lists other jobs, ask
   once which days, if any, go to them.
 - Hours: the day's real work time, all on that job.
-- Allowance: by the work-location rule in reference.md.
 
 Give the user the draft path, the flagged days, and anything that differs
 from the shared values, then wait for an explicit yes. Fill flagged days only
@@ -96,15 +94,14 @@ a loop that outlives it keeps writing with nobody watching.
    time, total, and report length. It cancels the dialog on any mismatch.
 2. `await ks.save(date)` presses 登録 on the dialog that step 1 prepared and
    checks that the day now has the entry.
-3. On allowance days, `await ks.allowance(date)` then `await ks.save(date)`.
 
 On any `ok: false`, stop. Reload the page, paste `ks` again, check the day
 with `ks.day(date)`, and report before doing anything else.
 
 Do the first day alone, reload the page, paste `ks` again, and confirm with
 `ks.day(date)` that the entries survived. Then do the rest. At the end,
-reload once more and compare every day with the draft: job and time,
-allowance count, and report length and line count. Compare lengths, not
+reload once more and compare every day with the draft: job and time, and
+report length and line count. Compare lengths, not
 text: the tool's output filter blocks some report text.
 
 Report the registered days, the flagged days still open, and that 承認申請 is

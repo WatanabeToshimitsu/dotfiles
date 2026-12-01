@@ -9,8 +9,6 @@ from `symlink-manifest.sh`, because this repository is public.
 - Attendance page: `https://<org>.my.salesforce.com/apex/teamspirit__AtkWorkTimeView`
 - Default job: `<job code>` (`<job name>`).
 - Other jobs the user sometimes uses: `<job code>` (`<job name>`), or none.
-- Commuter allowance: tick every allowance on days whose work location is
-  `<location names>`; none on other days.
 
 ## Evidence
 
