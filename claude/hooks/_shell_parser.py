@@ -10,6 +10,10 @@ class UnsupportedShell(ValueError):
     pass
 
 
+class OpaquePositionalEval(ValueError):
+    pass
+
+
 class ShellParser:
     def __init__(self, source):
         self.source = source
@@ -155,7 +159,16 @@ WRAPPER_VALUE_OPTIONS = {
     "env": {"-u", "--unset", "-C", "--chdir"}, "exec": {"-a"},
     **dict.fromkeys(["time", "nohup", "nice", "timeout", "stdbuf"],
                     {"-n", "-k", "-s", "--adjustment", "--kill-after", "--signal", "-i", "-o", "-e"}),
+    "sudo": {"-u", "--user", "-g", "--group"},
 }
+WRAPPER_VALUE_OPTIONS["time"] = WRAPPER_VALUE_OPTIONS["time"] | {"-f", "--format", "--output"}
+POSITIONAL = r"\$(?:[0-9@*]|\{(?:[0-9]+|[@*])\})"
+POSITIONAL_EVAL = re.compile(rf"""\s*eval\s+(?:{POSITIONAL}|"{POSITIONAL}"|'{POSITIONAL}')\s*;?\s*""")
+NODE_EXEC = re.compile(
+    r"""\s*(?:console\s*\.\s*log\s*\(\s*)?"""
+    r"""require\s*\(\s*(?P<module_quote>['"])(?:node:)?child_process(?P=module_quote)\s*\)"""
+    r"""\s*\.\s*execSync\s*\(\s*(?:'(?P<single>[^'\\\r\n]*)'|"(?P<double>[^"\\\r\n]*)")\s*[,)]"""
+)
 SHELL_PROGRAMS = {"bash", "sh", "zsh", "dash", "ksh"}
 SPAWNS = {"subprocess": {"run", "call", "check_call", "check_output", "Popen", "getoutput", "getstatusoutput"},
           "os": {"system", "popen"}}
@@ -168,6 +181,8 @@ def command_words(words):
         program = Path(words[0]).name
         if words[0] in RESERVED_WORDS or ASSIGNMENT.match(words[0]):
             words = words[1:]
+        elif words[0] == "function" and words[2:3] == ["{"]:
+            words = words[3:]
         elif program == "rtk":
             words = words[2:] if words[1:2] == ["proxy"] else words[1:]
         elif program in {"command", "builtin", "noglob"}:
@@ -178,8 +193,15 @@ def command_words(words):
             # Why not stop at -- or an env assignment: the guards before this skipped
             # both and kept reading options, and a shorter skip would drop their denials.
             while words and (words[0].startswith("-") or program == "env" and ASSIGNMENT.match(words[0])):
-                if words.pop(0) in values:
+                option = words.pop(0)
+                if option in values:
                     words = words[1:]
+                elif program == "sudo":
+                    # Only unwrap execution options; sudo -l and -e take command names as data.
+                    if option == "--":
+                        break
+                    if option not in {"-n", "--non-interactive", "-E", "--preserve-env", "-H", "--set-home"}:
+                        return []
             if program == "timeout":
                 words = words[1:]
         else:
@@ -192,7 +214,8 @@ def shell_script(words):
 
     The text is None when the words run none. A shell reading a file or stdin,
     or given --rcfile, also gives False; an -o value or an option after -c
-    still gives the text, with False.
+    still gives the text, with False. An eval of a positional argument in the
+    -c script raises OpaquePositionalEval.
     """
     program = Path(words[0]).name if words else ""
     if program == "eval":
@@ -219,6 +242,8 @@ def shell_script(words):
         word = None
     if not reads_text or word is None:
         return None, False
+    if POSITIONAL_EVAL.fullmatch(word):
+        raise OpaquePositionalEval("Cannot inspect eval of shell positional arguments. Run the command directly.")
     return word, modeled
 
 
@@ -289,6 +314,18 @@ def spawned_commands(source):
                         for keyword in node.keywords)
             # Why not join a shell=True sequence: sh runs only its first item; the rest become $0, $1, ...
             yield argv[0] if shell and argv else shlex.join(argv)
+
+
+def child_shell_commands(parser, argvs):
+    """Yield shell commands passed literally to the supported Python and Node launchers."""
+    for source in python_sources(parser, argvs):
+        yield from spawned_commands(source)
+    for argv in argvs:
+        words = command_words(argv)
+        if len(words) >= 3 and Path(words[0]).name == "node" and words[1] in {"-e", "--eval"}:
+            match = NODE_EXEC.match(words[2])
+            if match:
+                yield match["single"] if match["single"] is not None else match["double"]
 
 
 class LenientParser(ShellParser):

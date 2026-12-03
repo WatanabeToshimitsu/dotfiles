@@ -15,6 +15,7 @@ import json
 import os
 from pathlib import Path
 import random
+import shlex
 import shutil
 import subprocess
 import sys
@@ -273,6 +274,61 @@ class GuardPropertyTest(unittest.TestCase):
                 script = (json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"]
                           if result.stdout else "allow")
                 self.assertEqual(self.validate_bash(command), script)
+
+    def test_guarded_operations_in_issue_395_forms(self):
+        # /dev/null is not a directory, so the fixtures cannot invoke Git.
+        git = "/dev/null/git"
+        for name, wrap in {
+            "function": lambda text: "function f { " + text + "; }; f",
+            "time": lambda text: "time -f %e " + text,
+            "sudo": lambda text: "sudo " + text,
+            "eval": lambda text: "bash -c 'eval \"$1\"' _ " + shlex.quote(text),
+            "node": lambda text: "node -e " + shlex.quote(f"require('child_process').execSync({text!r})"),
+        }.items():
+            for hook, args in [(self.validate_bash, "add -vA"), (self.remote, "push -f origin topic")]:
+                with self.subTest(form=name, operation=args):
+                    self.assertEqual(hook(wrap(f"{git} {args}")), "deny")
+            if name == "node":
+                with self.subTest(form=name, operation="ordinary push"):
+                    self.assertEqual(self.remote(wrap(f"{git} push origin topic")), "deny")
+
+    def test_node_exec_sync_literal_first_argument(self):
+        exec_sync = "require('child_process').execSync"
+        for source, staging, remote in [
+            (f"{exec_sync}('git push origin topic', {{stdio: 'inherit'}})", "allow", "deny"),
+            (f"{exec_sync}('git add -vA', {{stdio: 'inherit'}})", "deny", "continue"),
+            (f"console.log({exec_sync}('git push -f origin topic').toString())", "allow", "deny"),
+            (f"{exec_sync}('git status', {{stdio: 'inherit'}})", "allow", "continue"),
+            (f"{exec_sync}('git push origin topic' + suffix)", "allow", "continue"),
+        ]:
+            with self.subTest(source=source):
+                command = f'node -e "{source}"'
+                self.assertEqual(self.validate_bash(command), staging)
+                self.assertEqual(self.remote(command), remote)
+
+    def test_positional_eval_and_data(self):
+        for parameter in ("$1", "${10}", "$@", "$*"):
+            command = shlex.join(["bash", "-c", f'eval "{parameter}"', "_", "printf ok"])
+            with self.subTest(parameter=parameter):
+                self.assertEqual(self.validate_bash(command), "deny")
+                self.assertEqual(self.remote(command), "deny")
+        for command in [
+            """bash -c 'printf "%s" "$1"' _ 'git push origin topic'""",
+            """printf '%s' 'eval "$1"'""",
+            "sudo -l /dev/null/git push -f origin topic",
+            "time --format %e /dev/null/git status",
+            "node --eval " + shlex.quote("""require("node:child_process").execSync('git status');"""),
+            "node -e " + shlex.quote("""console.log("require('child_process').execSync('git push')")"""),
+        ]:
+            with self.subTest(command=command):
+                self.assertEqual(self.validate_bash(command), "allow")
+                self.assertEqual(self.remote(command), "continue")
+
+    def test_function_preserves_the_unmodeled_publication_check(self):
+        for separator in (" ", "\n"):
+            command = "function f {" + separator + """printf '%s' "$HOME" 'git push'; }; f"""
+            with self.subTest(separator=separator):
+                self.assertEqual(self.remote(command), "deny")
 
     def test_operations_run_by_a_shell_are_stopped_except_recorded_misses(self):
         for family in self.families:
