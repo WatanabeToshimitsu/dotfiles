@@ -165,8 +165,9 @@ WRAPPER_VALUE_OPTIONS["time"] = WRAPPER_VALUE_OPTIONS["time"] | {"-f", "--format
 POSITIONAL = r"\$(?:[0-9@*]|\{(?:[0-9]+|[@*])\})"
 POSITIONAL_EVAL = re.compile(rf"""\s*eval\s+(?:{POSITIONAL}|"{POSITIONAL}"|'{POSITIONAL}')\s*;?\s*""")
 NODE_EXEC = re.compile(
-    r"""\s*require\s*\(\s*(?P<module_quote>['"])(?:node:)?child_process(?P=module_quote)\s*\)"""
-    r"""\s*\.\s*execSync\s*\(\s*(?:'(?P<single>[^'\\\r\n]*)'|"(?P<double>[^"\\\r\n]*)")\s*\)\s*;?\s*"""
+    r"""\s*(?:console\s*\.\s*log\s*\(\s*)?"""
+    r"""require\s*\(\s*(?P<module_quote>['"])(?:node:)?child_process(?P=module_quote)\s*\)"""
+    r"""\s*\.\s*execSync\s*\(\s*(?:'(?P<single>[^'\\\r\n]*)'|"(?P<double>[^"\\\r\n]*)")\s*[,)]"""
 )
 SHELL_PROGRAMS = {"bash", "sh", "zsh", "dash", "ksh"}
 SPAWNS = {"subprocess": {"run", "call", "check_call", "check_output", "Popen", "getoutput", "getstatusoutput"},
@@ -322,7 +323,7 @@ def child_shell_commands(parser, argvs):
     for argv in argvs:
         words = command_words(argv)
         if len(words) >= 3 and Path(words[0]).name == "node" and words[1] in {"-e", "--eval"}:
-            match = NODE_EXEC.fullmatch(words[2])
+            match = NODE_EXEC.match(words[2])
             if match:
                 yield match["single"] if match["single"] is not None else match["double"]
 

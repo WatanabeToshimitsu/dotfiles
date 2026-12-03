@@ -292,6 +292,20 @@ class GuardPropertyTest(unittest.TestCase):
                 with self.subTest(form=name, operation="ordinary push"):
                     self.assertEqual(self.remote(wrap(f"{git} push origin topic")), "deny")
 
+    def test_node_exec_sync_literal_first_argument(self):
+        exec_sync = "require('child_process').execSync"
+        for source, staging, remote in [
+            (f"{exec_sync}('git push origin topic', {{stdio: 'inherit'}})", "allow", "deny"),
+            (f"{exec_sync}('git add -vA', {{stdio: 'inherit'}})", "deny", "continue"),
+            (f"console.log({exec_sync}('git push -f origin topic').toString())", "allow", "deny"),
+            (f"{exec_sync}('git status', {{stdio: 'inherit'}})", "allow", "continue"),
+            (f"{exec_sync}('git push origin topic' + suffix)", "allow", "continue"),
+        ]:
+            with self.subTest(source=source):
+                command = f'node -e "{source}"'
+                self.assertEqual(self.validate_bash(command), staging)
+                self.assertEqual(self.remote(command), remote)
+
     def test_positional_eval_and_data(self):
         for parameter in ("$1", "${10}", "$@", "$*"):
             command = shlex.join(["bash", "-c", f'eval "{parameter}"', "_", "printf ok"])
