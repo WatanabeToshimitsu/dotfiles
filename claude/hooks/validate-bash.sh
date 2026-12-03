@@ -103,8 +103,8 @@ sys.path.insert(0, str(parser_dir))
 try:
     if not (parser_dir / "_shell_parser.py").is_file():
         raise ImportError
-    from _shell_parser import (LenientParser, ShellParser, UNMODELED_SHELL, UnsupportedShell,
-                               command_words, python_sources, shell_script, spawned_commands)
+    from _shell_parser import (LenientParser, OpaquePositionalEval, ShellParser, UNMODELED_SHELL,
+                               UnsupportedShell, child_shell_commands, command_words, shell_script)
 except ImportError:
     print("Required shell parser is unavailable", file=sys.stderr)
     raise SystemExit(2)
@@ -211,36 +211,41 @@ try:
 except (ValueError, AttributeError):
     sys.exit(0)
 
-commands = parsed = Commands(command)
-try:
-    commands.parse()
-except (UnsupportedShell, RecursionError):
-    commands.unknown = True
-    lenient = parsed = LenientCommands(command)
+def guard_reason(command, background):
+    commands = parsed = Commands(command)
     try:
-        if UNMODELED_SHELL.search(command):
-            raise UnsupportedShell()
-        lenient.parse()
+        commands.parse()
     except (UnsupportedShell, RecursionError):
-        lenient.shell_text = True
-    commands.forbidden |= lenient.forbidden
-    commands.shell_text |= lenient.shell_text
+        commands.unknown = True
+        lenient = parsed = LenientCommands(command)
+        try:
+            if UNMODELED_SHELL.search(command):
+                raise UnsupportedShell()
+            lenient.parse()
+        except (UnsupportedShell, RecursionError):
+            lenient.shell_text = True
+        commands.forbidden |= lenient.forbidden
+        commands.shell_text |= lenient.shell_text
 
-reason = None
-# Why not track cd targets: the hook never evaluates the command, so a relative
-# agent-browser path after a directory change cannot be resolved; refuse it.
-if commands.ticket_state or (
-        commands.changes_directory and commands.relative_agent_browser_path) or (
-        commands.unknown and "agent-browser" in command and (
-            TICKET_STATE.search(command) or
-            (DIRECTORY_CHANGE.search(command) and RELATIVE_PATH_OPTION.search(command)))):
-    reason = "Use ticket-browser for the ticket browser session and profile."
-elif commands.forbidden or (commands.shell_text and LEGACY_PATTERN.search(command)) or (
-        any(stages_all(text) for source in python_sources(parsed, parsed.argvs)
-            for text in spawned_commands(source))):
-    reason = "Do not git-add all files. Specify the file name(s) to add."
-elif background and commands.node_launch:
-    reason = "Start long-running Node processes through the launch gate: launchgate run -- <command>"
+    # Why not track cd targets: the hook never evaluates the command, so a relative
+    # agent-browser path after a directory change cannot be resolved; refuse it.
+    if commands.ticket_state or (
+            commands.changes_directory and commands.relative_agent_browser_path) or (
+            commands.unknown and "agent-browser" in command and (
+                TICKET_STATE.search(command) or
+                (DIRECTORY_CHANGE.search(command) and RELATIVE_PATH_OPTION.search(command)))):
+        return "Use ticket-browser for the ticket browser session and profile."
+    if commands.forbidden or (commands.shell_text and LEGACY_PATTERN.search(command)) or (
+            any(stages_all(text) for text in child_shell_commands(parsed, parsed.argvs))):
+        return "Do not git-add all files. Specify the file name(s) to add."
+    if background and commands.node_launch:
+        return "Start long-running Node processes through the launch gate: launchgate run -- <command>"
+
+
+try:
+    reason = guard_reason(command, background)
+except OpaquePositionalEval as error:
+    reason = str(error)
 if reason:
     print(json.dumps({"hookSpecificOutput": {
         "hookEventName": "PreToolUse",

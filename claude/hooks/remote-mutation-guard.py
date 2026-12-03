@@ -17,9 +17,9 @@ sys.path.insert(0, str(parser_dir))
 try:
     if not (parser_dir / "_shell_parser.py").is_file():
         raise ImportError
-    from _shell_parser import (LenientParser, ShellParser, UNMODELED_SHELL, UnsupportedShell,
-                               SHELL_PROGRAMS, command_words, python_sources, shell_script,
-                               spawned_commands)
+    from _shell_parser import (LenientParser, OpaquePositionalEval, ShellParser, UNMODELED_SHELL,
+                               UnsupportedShell, SHELL_PROGRAMS, child_shell_commands, command_words,
+                               shell_script)
 except ImportError:
     print("Required shell parser is unavailable", file=sys.stderr)
     raise SystemExit(2)
@@ -128,7 +128,10 @@ def classify_words(words):
     words = unwrap(words)
     if not words:
         return "continue", {}
-    text, modeled = shell_script(words)
+    try:
+        text, modeled = shell_script(words)
+    except OpaquePositionalEval as error:
+        return "deny", {"reason": str(error)}
     if words[0] in SHELL_PROGRAMS:
         # Why not the -c text alone: the scanner this replaced read the word after the first
         # option holding a "c", and what it stopped there stays stopped.
@@ -283,6 +286,10 @@ def lenient_decision(command):
         return "deny", {"reason": OPAQUE_REASON}
     for words in parsed.commands:
         program = unwrap(words)
+        prefix = words[:len(words) - len(program)]
+        # An unmodeled function used to require the keyword fallback even after reading its body.
+        if any(name == "function" and brace == "{" for name, brace in zip(prefix, prefix[2:])):
+            unmodeled = True
         if not program:
             continue
         if program[0] in {"case", "function"} or "=" in program[0] or "$" in program[0] or "<substitution>" in program[0]:
@@ -315,14 +322,15 @@ def lenient_decision(command):
 def classify_unparsed(command):
     try:
         return lenient_decision(command)
+    except OpaquePositionalEval as error:
+        return "deny", {"reason": str(error)}
     except Exception:
         return ("deny", {"reason": OPAQUE_REASON}) if KEYWORD_FALLBACK.search(command) else ("continue", {})
 
 
 def spawned_publication(parsed):
-    """Report publication launched from Python code, which the guard cannot inspect."""
-    return any(classify_unparsed(text)[0] == "deny" for source in python_sources(parsed, parsed.commands)
-               for text in spawned_commands(source))
+    """Report publication launched from another interpreter."""
+    return any(classify_unparsed(text)[0] == "deny" for text in child_shell_commands(parsed, parsed.commands))
 
 
 def classify_shell(command):

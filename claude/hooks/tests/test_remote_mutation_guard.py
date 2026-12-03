@@ -666,7 +666,6 @@ class RemoteMutationGuardSpellingTest(unittest.TestCase):
     def test_xargs_pr_create_requires_review(self):
         self.assert_decision("xargs gh pr create --title T --body B < /dev/null", "pr")
 
-    @unittest.expectedFailure
     def test_sudo_push_is_blocked(self):
         self.assert_decision("sudo " + self.FORCE, "deny")
 
