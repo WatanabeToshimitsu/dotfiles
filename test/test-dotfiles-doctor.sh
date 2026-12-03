@@ -47,13 +47,17 @@ run_headroom_status() {
 run_brew_leaves() {
   printf '%s\n' \
     'daipeihust/tap/im-select' \
-    'jandedobbeleer/oh-my-posh/oh-my-posh' \
+    'oh-my-posh' \
     'example/tap/untracked-formula'
 }
 
 brew_output="$TEST_OUTPUT_DIR/brew"
+cat > "$TEST_OUTPUT_DIR/Brewfile" <<'BREW'
+brew "im-select"
+brew "jandedobbeleer/oh-my-posh/oh-my-posh"
+BREW
 WARNINGS=0
-check_brew_drift > "$brew_output"
+DOTFILES_DIR="$TEST_OUTPUT_DIR" check_brew_drift > "$brew_output"
 [ "$WARNINGS" -eq 1 ] || fail "brew fixture produced $WARNINGS warning(s), expected 1"
 assert_contains "installed but untracked: untracked-formula" "$brew_output"
 assert_not_contains "installed but untracked: im-select" "$brew_output"
