@@ -26,7 +26,7 @@ If it is unreadable, say so, stop dependent goal drafting and handoffs, continue
 
 # Claude Code maintenance
 
-Before configuring Claude Code, proposing a permission, or recording feedback in Claude auto memory, read the relevant section of [Claude configuration and feedback](skills/delivery-workflow/references/claude-maintenance.md).
+Before configuring Claude Code, proposing a permission, or writing Claude auto memory, read the relevant section of [Claude configuration and feedback](skills/delivery-workflow/references/claude-maintenance.md).
 
 # Sandbox
 

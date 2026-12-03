@@ -1,0 +1,4 @@
+{
+  "file": "claude/skills/delivery-workflow/references/goals.md",
+  "remove": " The line starts with the worker's state: `running` at\n  launch and on resuming, `done` at completion, `stopped` when waiting for the\n  user."
+}

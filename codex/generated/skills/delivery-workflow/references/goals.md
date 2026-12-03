@@ -16,7 +16,9 @@
   action. When the proposing session has a name and a cross-session send tool
   is available, the `/goal` also has the worker send it one line at launch and
   when the worker stops at completion or for user input, and keep working if
-  the send fails. No placeholders or invented budgets. Keep the goal condition within the client's documented
+  the send fails. The line starts with the worker's state: `running` at
+  launch and on resuming, `done` at completion, `stopped` when waiting for the
+  user. No placeholders or invented budgets. Keep the goal condition within the client's documented
   limit and name evidence the goal checker can observe; Claude Code judges a
   goal from the conversation alone and accepts a condition of up to 4,000
   characters (https://code.claude.com/docs/en/goal).
