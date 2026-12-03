@@ -1,0 +1,7 @@
+{
+  "file": "claude/skills/delivery-workflow/references/claude-maintenance.md",
+  "remove": "\nWhen a memory records a state that will change, such as a PR awaiting merge\nor a check left for a later session, set `metadata.review_by` to the date to\nrecheck it, as `YYYY-MM-DD`. `dotfiles-doctor.sh` reports memories on or past\nthat date.\n",
+  "allow_tools": [
+    "Write"
+  ]
+}

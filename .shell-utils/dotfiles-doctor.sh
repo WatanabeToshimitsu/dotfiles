@@ -446,6 +446,29 @@ check_memory_promotion() {
   section_ok "$before"
 }
 
+memory_today() {
+  date +%F
+}
+
+check_memory_review() {
+  echo "== agent memory past its review date =="
+  local before=$WARNINGS
+  local memory_dir file review today
+
+  memory_dir=$(agent_memory_dir)
+  [ -d "$memory_dir" ] || return 0
+  today=$(memory_today)
+
+  for file in "$memory_dir"/*.md; do
+    [ -f "$file" ] || continue
+    review=$(memory_field "$file" review_by)
+    if [ -n "$review" ] && [[ ! "$review" > "$today" ]]; then
+      warn "memory past its review date: $(basename "$file" .md) ($review)"
+    fi
+  done
+  section_ok "$before"
+}
+
 check_local_drift() {
   echo "== broken symlinks (~/, ~/.config, ~/.claude, ~/.agents/skills, VS Code) =="
   local before=$WARNINGS
@@ -461,6 +484,7 @@ check_local_drift() {
 
   check_brew_drift
   check_memory_promotion
+  check_memory_review
 
   echo "== dotfiles repo state =="
   before=$WARNINGS
@@ -681,7 +705,7 @@ main() {
   info "scope: Headroom deployment/flags/savings; MCP connectivity; Claude versions; Codex managed snapshot; output compaction; Claude manifest links; external skills; Codex hook script paths"
   unverified "roles, skills and other hook behavior are not exercised; next: inspect their repository tests and /hooks"
   if [ "$HARNESS_ONLY" -eq 0 ]; then
-    info "additional scope: broken symlinks, Homebrew, memory promotion and repository drift"
+    info "additional scope: broken symlinks, Homebrew, memory promotion and review dates, and repository drift"
     check_local_drift
   fi
   check_agent_harness

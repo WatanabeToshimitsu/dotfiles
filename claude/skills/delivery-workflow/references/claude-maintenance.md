@@ -23,3 +23,8 @@ Promote feedback to `CLAUDE.md`, `claude/CLAUDE.md`, `claude/rules/`,
 `claude/skills/`, or a test or hook that enforces it (`test/`, `claude/hooks/`).
 If the same feedback occurs at least twice and a test or hook can prevent it,
 prefer that over prose. `dotfiles-doctor.sh` reports unpromoted candidates.
+
+When a memory records a state that will change, such as a PR awaiting merge
+or a check left for a later session, set `metadata.review_by` to the date to
+recheck it, as `YYYY-MM-DD`. `dotfiles-doctor.sh` reports memories on or past
+that date.

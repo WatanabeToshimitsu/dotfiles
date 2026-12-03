@@ -286,6 +286,29 @@ check_memory_promotion > "$quoting_output"
 assert_not_contains "quoting-body" "$quoting_output"
 rm "$MEMORY_FIXTURE/quoting-body.md"
 
+# A memory is due for review on its review_by date and after it.
+memory_today() {
+  printf '2026-12-03\n'
+}
+write_memory overdue-state '  type: project
+  review_by: 2026-11-30
+'
+write_memory due-state '  type: project
+  review_by: 2026-12-03
+'
+write_memory later-state '  type: project
+  review_by: 2026-12-20
+'
+review_output="$TEST_OUTPUT_DIR/memory-review"
+WARNINGS=0
+check_memory_review > "$review_output"
+[ "$WARNINGS" -eq 2 ] || fail "review dates produced $WARNINGS warning(s), expected 2"
+assert_contains "memory past its review date: overdue-state (2026-11-30)" "$review_output"
+assert_contains "memory past its review date: due-state (2026-12-03)" "$review_output"
+assert_not_contains "later-state" "$review_output"
+assert_not_contains "linked-feedback" "$review_output"
+rm "$MEMORY_FIXTURE/overdue-state.md" "$MEMORY_FIXTURE/due-state.md" "$MEMORY_FIXTURE/later-state.md"
+
 # Claude Code owns the memory path, so a missing directory must not warn.
 agent_memory_dir() {
   printf '%s\n' "$TEST_OUTPUT_DIR/absent-memory"
