@@ -435,6 +435,10 @@ run_compaction_fixture() {
   [ -z "$(ls -A "$COMPACT_TMP")" ] || fail "$fixture_name created temporary files"
 }
 
+cp "$REPO_DIR/claude/settings.json" "$COMPACT_HOME/.claude/settings.json"
+run_compaction_fixture compact-repo-settings 0
+assert_contains "[HEALTHY] user compaction registration and script file (static only)" "$TEST_OUTPUT_DIR/compact-repo-settings"
+
 write_compaction_settings
 cp "$COMPACT_HOME/.claude/settings.json" "$TEST_OUTPUT_DIR/settings-original"
 mkdir "$COMPACT_HOME/real-cache"
