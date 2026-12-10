@@ -27,7 +27,7 @@ jobs:
         with:
           persist-credentials: false
       - name: shellcheck
-        run: shellcheck -S warning .shell-utils/dotfiles-update uninstall.sh install.sh test/test-install.sh test/test-dotfiles-doctor.sh test/test-dotfiles-secrets.sh test/test-external-dependencies.sh test/test-notification.sh test/test-claude-sandbox.sh test/test-claude-hooks.sh test/test-launchd.sh test/test-secret-scan.sh test/test-worktree-gc.sh test/test-ticket-browser.sh claude/hooks/*.sh .shell-utils/*.sh .shell-utils/claude-sandbox .shell-utils/worktree-gc .shell-utils/ticket-browser .shell-utils/agent-browser
+        run: shellcheck -S warning .shell-utils/dotfiles-update uninstall.sh install.sh test/test-install.sh test/test-dotfiles-doctor.sh test/test-dotfiles-secrets.sh test/test-external-dependencies.sh test/test-notification.sh test/test-claude-sandbox.sh test/test-claude-hooks.sh test/test-launchd.sh test/test-secret-scan.sh test/test-worktree-gc.sh test/test-ticket-browser.sh test/test-readme-size.sh claude/hooks/*.sh .shell-utils/*.sh .shell-utils/claude-sandbox .shell-utils/worktree-gc .shell-utils/ticket-browser .shell-utils/agent-browser
       - name: Test 1Password secret rendering
         run: bash test/test-dotfiles-secrets.sh
       - name: Test dotfiles doctor
@@ -36,6 +36,8 @@ jobs:
         run: bash test/test-claude-hooks.sh
       - name: Test Claude notification
         run: bash test/test-notification.sh
+      - name: Test README size limit
+        run: bash test/test-readme-size.sh
       - name: Install zsh
         run: sudo apt-get update -qq && sudo apt-get install -y -qq zsh
       - name: Test headroom proxy check
