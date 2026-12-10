@@ -1,0 +1,7 @@
+{
+  "file": "CLAUDE.md",
+  "remove": "- `README.md` is a short Japanese overview. When a change alters what it describes, such as setup, the listed commands or the troubleshooting table, update it in the same change. `test/test-readme-size.sh` caps its lines and bytes, so replace or remove text instead of adding\n",
+  "allow_tools": [
+    "Write"
+  ]
+}
