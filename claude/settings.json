@@ -344,8 +344,6 @@
       "Bash(dangerouslyDisableSandbox:true)",
       "mcp__*create_pull_request*",
       "mcp__*createPullRequest*",
-      "Bash(ssh *)",
-      "Bash(scp *)",
       "Bash(rsync *)",
       "Bash(op *)"
     ],
