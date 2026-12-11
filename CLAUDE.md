@@ -29,6 +29,7 @@ bash install.sh --symlinks-only
 - Environment-specific configs (private PC, work) are kept at the bottom of `.zshrc` under "Depend on Env" section
 - All tool-dependent aliases use `command -v` guards so `.zshrc` loads safely without those tools installed
 - PR and issue bodies are written in Japanese, because they are read for review. Commit messages, titles, code, and comments stay in English
+- `README.md` is a short Japanese overview. When a change alters what it describes, such as setup, the listed commands or the troubleshooting table, update it in the same change. `test/test-readme-size.sh` caps its lines and bytes, so replace or remove text instead of adding
 
 ## Agent harness changes
 
