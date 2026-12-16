@@ -60,7 +60,7 @@ together with the user instead of guessing values.
   `get text 'h1[contenteditable]'`, not the lagging `get title`, click it
   by its snapshot ref, press Backspace once per character, and read it
   again; repeat until it is empty, and stop if a round removes nothing.
-  Then type the new title and read it back.
+  Then type the new title into the same ref and read it back.
   A leading `- ` makes a bullet. Type a space after a URL so Notion turns
   it into a link; Markdown link syntax stays plain text. To delete the
   current block, press Escape then Backspace. Do not type `@`, `[[`, or a
