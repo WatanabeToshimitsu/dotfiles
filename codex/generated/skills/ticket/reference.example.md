@@ -23,8 +23,9 @@ from `symlink-manifest.sh`, because this repository is public.
 
 ## Notion board
 
-- Board view URL (the only board page to open): `<url>`. Prefer a view
-  filtered to the user's own tickets.
+- Board view URL (the only board page to open): `<url>`, a view filtered
+  to the user's own tickets. The team-wide board lists other people's
+  cards, some still named after a template.
 - Templates: `<team template name>` for `<kind of work>`; the default
   template otherwise.
 - Required properties on every new ticket, and the value to set when the
