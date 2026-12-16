@@ -37,7 +37,7 @@
     "skills/kintai/scripts/teamspirit.js": "sha256:361d0d5691ce475ae9a2ac539b0f92ecca63821c80f771576e995cae2c9cd209",
     "skills/repository-audit/SKILL.md": "sha256:200164ed0c118c771c6ec4ed357059d03d7b96f87a807a88d05ded01cae79f9d",
     "skills/review-ping/SKILL.md": "sha256:04592ae3340c55d9879641c4e8b2b2bd7e31c11579c4536f8b80f0b5f8b8ff07",
-    "skills/ticket/SKILL.md": "sha256:0da93748fd038f2ea0dfddeac39f495245b52f26dd167518969ed345b9b648ac",
+    "skills/ticket/SKILL.md": "sha256:fb53850898145b559648dc4c8601a14ed507f2537eee9fec416b412d96272eab",
     "skills/ticket/reference.example.md": "sha256:95089b30008d87b42ce025ef3ad58286cad93af815899a42c4ebe3bad50827e0"
   },
   "inputs": {
@@ -76,7 +76,7 @@
     "claude/skills/kintai/scripts/teamspirit.js": "sha256:361d0d5691ce475ae9a2ac539b0f92ecca63821c80f771576e995cae2c9cd209",
     "claude/skills/repository-audit/SKILL.md": "sha256:200164ed0c118c771c6ec4ed357059d03d7b96f87a807a88d05ded01cae79f9d",
     "claude/skills/review-ping/SKILL.md": "sha256:1bdcedbd8496b6f2d69c5564ae87562175799badb60cdc5d01af6c21616b6a73",
-    "claude/skills/ticket/SKILL.md": "sha256:0bc102a2415dfabe2fe477f41a96753a14bebce364164274b2213448d1cb9ffd",
+    "claude/skills/ticket/SKILL.md": "sha256:5ebb513f9ed442da743733c3a7dd0e8725686626efcbad257abaf37f0b2d674d",
     "claude/skills/ticket/reference.example.md": "sha256:95089b30008d87b42ce025ef3ad58286cad93af815899a42c4ebe3bad50827e0",
     "codex/adaptations.md": "sha256:579fb1074321f71badd9c3c9fc36e817916fc3b7abe41d6a87cc5672c483b83f",
     "codex/skill-adaptations.json": "sha256:66847301549e15240e6692e783a9bd7cfaab70108f6baf409e98f8e33c411b7c"

@@ -55,6 +55,12 @@ together with the user instead of guessing values.
   refused as an option. To replace text, click it, press End, and
   Backspace over it first. `Home` and `End` move within one visual line,
   so press ArrowUp before Home and ArrowDown before End on wrapped blocks.
+  For the page title, press neither End nor Delete: a click can land
+  mid-title and End may not move the caret. Read the title with
+  `get text 'h1[contenteditable]'`, not the lagging `get title`, click it
+  by its snapshot ref, press Backspace once per character, and read it
+  again; repeat until it is empty, and stop if a round removes nothing.
+  Then type the new title and read it back.
   A leading `- ` makes a bullet. Type a space after a URL so Notion turns
   it into a link; Markdown link syntax stays plain text. To delete the
   current block, press Escape then Backspace. Do not type `@`, `[[`, or a
