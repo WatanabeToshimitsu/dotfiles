@@ -218,6 +218,7 @@ def classify_words(words):
             for flag in flags
         ) and not {"--template", "--recover", "--attach"}.intersection(values)
         return "pr", {
+            "check_notes": True,
             "title": values.get("--title", ""),
             "body": values.get("--body", ""),
             "body_file": values.get("--body-file", values.get("--template")),
@@ -373,9 +374,9 @@ def secret_findings(text):
     return {name for name, pattern in SECRET_PATTERNS.items() if re.search(pattern, text)}
 
 
-UNVERIFIED = re.compile(r"未確認|未検証|確かめて[はも]?い(?:ない|ません)|確認(?:して[はも]?|できて)い(?:ない|ません)|"
-                        r"見込み|推測(?!を避け|せず|で埋め|しな)|\bnot (?:yet )?verified\b|\bunverified\b", re.I)
-QUOTED = re.compile(r"「[^」]*」|`[^`]*`|^>.*$", re.M)
+UNVERIFIED = re.compile(r"未確認|未検証|確(?:認は?(?:して|できて)|かめ(?:はして|て))[はも]?い(?:ない|ません)|"
+                        r"見込み|推測(?![はを]?(?:せず|しな|避け)|で埋め)|\bnot (?:yet )?verified\b|\bunverified\b", re.I)
+QUOTED = re.compile(r"「[^」]*」|(`+)[\s\S]*?\1|^[ \t]*>.*$", re.M)
 UNVERIFIED_REASON = ("PR 本文に未確認や推測の注記があります: {}。確かめられることは確かめてから言い切って書き、"
                      "確かめられないことは主張ごと本文から外して、セッションでユーザーに聞いてください。注記を言い換えて残さないでください。")
 
@@ -494,7 +495,7 @@ def inspect_pr(cwd, detail, *, require_explicit_text=False):
     if findings:
         return True, "秘密情報の疑いを検出しました: " + ", ".join(sorted(findings)) + "。値は出力していません。公開を止めて内容を確認してください。", False
     hedges = sorted({match.group(0) for text in texts for match in UNVERIFIED.finditer(QUOTED.sub("", text))})
-    if hedges:
+    if hedges and detail.get("check_notes"):
         return True, UNVERIFIED_REASON.format("、".join(hedges)), False
     if require_explicit_text and incomplete_text:
         return True, "PR のタイトル・本文を事前に検査できません。--title と --body、または読み取り可能な --body-file を明示してください。自動生成・実行時の編集は使用しないでください。", False

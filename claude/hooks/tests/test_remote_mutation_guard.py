@@ -521,6 +521,7 @@ class RemoteMutationGuardTest(unittest.TestCase):
                     "gh pr create --base main --head topic --title Test --body '画面ではまだ確かめていない'",
                     "gh pr create --base main --head topic --title Test --body 'Not verified on stg'",
                     "gh pr create --base main --head topic --title Test --body '- iPhone では確認していない'",
+                    "gh pr create --base main --head topic --title Test --body '画面での確認はしていません'",
                     f"gh pr create --base main --head topic --title Test --body-file {body}",
                 ]:
                     with self.subTest(client=client, command=command):
@@ -538,10 +539,20 @@ class RemoteMutationGuardTest(unittest.TestCase):
             "```\n$ run\nnot verified: 0\n```",
             "> 推測で埋めずに空のまま残します。",
             "モデルが推測を避けて計画を書かなかった",
+            "推測はせず、実測値だけを記載した。",
+            "  > 未確認",
+            "``未確認の `status` を表示``",
         ]:
             with self.subTest(body=body):
                 blocked, _, _ = self.guard.inspect_pr("/tmp", {"title": "Test", "body": body, "explicit_text": True})
                 self.assertFalse(blocked)
+
+    def test_unverified_words_in_mcp_pr_bodies_are_out_of_scope(self):
+        output = self.run_hook({
+            "tool_name": "mcp__github__create_pull_request", "cwd": "/tmp",
+            "tool_input": {"title": "Test", "body": "未確認"},
+        }, "claude")["hookSpecificOutput"]
+        self.assertEqual(output["permissionDecision"], "ask")
 
     def test_unverified_words_only_in_commits_do_not_block_the_pr(self):
         with tempfile.TemporaryDirectory() as directory:
