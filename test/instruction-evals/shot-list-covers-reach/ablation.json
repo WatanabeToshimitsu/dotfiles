@@ -1,0 +1,4 @@
+{
+  "file": "claude/skills/evidence-video/SKILL.md",
+  "remove": "First list the user-facing screens and actions the diff\n   reaches, found by grepping the uses of each changed constant, type, schema,\n   and function. Film each, or give a one-line reason to skip it, and show\n   this list with the shot list. "
+}

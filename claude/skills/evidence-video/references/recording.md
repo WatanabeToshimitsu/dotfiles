@@ -111,6 +111,41 @@ Scope selectors to the widget when the page has same-named controls. Type
 with `ab keyboard type` after focusing the field by a pointer press, not
 `fill`, so typing is visible.
 
+## Address bar
+
+`record` and screenshots hold only the page. To show the address bar, record
+the browser window for a fixed time during the take, then stack the bar row
+above the page from that one window video so they stay in sync. `record`
+still runs, only to draw the pointer.
+
+```bash
+cat > <work-dir>/windows.swift <<'EOF'
+import CoreGraphics
+for w in CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]
+where (w[kCGWindowOwnerName as String] as? String ?? "").hasPrefix("Google Chrome") {
+  print(w[kCGWindowNumber as String]!, w[kCGWindowName as String] ?? "")
+}
+EOF
+swift <work-dir>/windows.swift      # pick the window titled with the app page
+ab record start <work-dir>/<scene>-page.mp4 --cursor
+screencapture -v -x -V <take seconds> -l<window id> <work-dir>/<scene>-window.mov &
+# the rest of One take, then wait until the capture has ended
+ffmpeg -v error -i <work-dir>/<scene>-window.mov -filter_complex \
+  "[0]crop=<w>:<bar h>:<x>:<bar y>[bar];[0]crop=<w>:<page h>:<x>:<page y>[page];[bar][page]vstack" \
+  -c:v libx264 -pix_fmt yuv420p <work-dir>/<scene>-raw.mp4
+```
+
+`-V` must outlast the take, since the capture is not stopped early. Give each
+take new file names: `screencapture` will not overwrite an existing file and
+leaves the previous take in place. Read the crop rows from one frame of the
+window video. Keep only the address bar; crop out tabs, bookmarks, extension
+icons, and the automation infobar. Move the pointer after the URL changes, as
+the take rules say: `trim_idle.py` merges a one-frame change into the
+surrounding stills and cuts it. `screencapture` also draws the real mouse pointer while it is over
+the window, so ask the user to keep it away during the take. Without macOS
+Screen Recording permission for the terminal, the window titles print empty;
+ask the user to grant it.
+
 ## Checks
 
 ```bash
