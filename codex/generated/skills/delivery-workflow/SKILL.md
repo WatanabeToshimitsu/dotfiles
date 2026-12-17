@@ -144,9 +144,10 @@ reviewer; with none left, report the review as `not run`.
 ### Records and handoff
 
 End the PR body with one line, `検証: <who ran what, and the result>`, or
-`検証: なし` when nothing was run. A shared worktree has one
-writer. Public records use repo-relative paths; review transcripts and absolute
-paths stay private.
+`検証: なし` when nothing was run. When a PR template or PR skill sets the
+body, follow it instead, without this line or step 5's commands and output.
+A shared worktree has one writer. Public records use repo-relative paths;
+review transcripts and absolute paths stay private.
 
 ### Invocation routes
 
