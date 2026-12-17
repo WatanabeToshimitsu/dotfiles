@@ -523,6 +523,7 @@ class RemoteMutationGuardTest(unittest.TestCase):
                     "gh pr create --base main --head topic --title Test --body '- iPhone では確認していない'",
                     "gh pr create --base main --head topic --title Test --body '画面での確認はしていません'",
                     "gh pr create --base main --head topic --title Test --body '画面では確認しておりません。'",
+                    "gh pr create --base main --head topic --title Test --body '確認もしていない'",
                     "gh pr create --base main --head topic --title Test --body '本番での挙動の説明は推測で埋めています。'",
                     f"gh pr create --base main --head topic --title Test --body-file {body}",
                 ]:
@@ -543,11 +544,13 @@ class RemoteMutationGuardTest(unittest.TestCase):
             "モデルが推測を避けて計画を書かなかった",
             "推測はせず、実測値だけを記載した。",
             "推測していません。実測値だけを記載しました。",
+            "推測しません。実測値だけを書きます。",
             "  > 未確認",
             "``未確認の `status` を表示``",
         ]:
             with self.subTest(body=body):
-                blocked, _, _ = self.guard.inspect_pr("/tmp", {"title": "Test", "body": body, "explicit_text": True})
+                blocked, _, _ = self.guard.inspect_pr("/tmp", {"title": "Test", "body": body, "explicit_text": True,
+                                                                 "check_notes": True})
                 self.assertFalse(blocked)
 
     def test_unverified_words_in_mcp_pr_bodies_are_out_of_scope(self):
