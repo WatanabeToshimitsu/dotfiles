@@ -374,8 +374,9 @@ def secret_findings(text):
     return {name for name, pattern in SECRET_PATTERNS.items() if re.search(pattern, text)}
 
 
-UNVERIFIED = re.compile(r"未確認|未検証|確(?:認は?(?:して|できて)|かめ(?:はして|て))[はも]?い(?:ない|ません)|"
-                        r"見込み|推測(?![はを]?(?:せず|しな|避け)|で埋め)|\bnot (?:yet )?verified\b|\bunverified\b", re.I)
+UNVERIFIED = re.compile(r"未確認|未検証|確(?:認は?(?:して|できて)|かめ(?:はして|て))[はも]?(?:い|おり)(?:ない|ません)|見込み|"
+                        r"推測(?![はを]?(?:せず|しな|避け|して(?:い|おり)(?:ない|ません))|で埋め(?:ず|な|ません))|"
+                        r"\bnot (?:yet )?verified\b|\bunverified\b", re.I)
 QUOTED = re.compile(r"「[^」]*」|(`+)[\s\S]*?\1|^[ \t]*>.*$", re.M)
 UNVERIFIED_REASON = ("PR 本文に未確認や推測の注記があります: {}。確かめられることは確かめてから言い切って書き、"
                      "確かめられないことは主張ごと本文から外して、セッションでユーザーに聞いてください。注記を言い換えて残さないでください。")

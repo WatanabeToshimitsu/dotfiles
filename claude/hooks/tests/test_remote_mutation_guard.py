@@ -522,6 +522,8 @@ class RemoteMutationGuardTest(unittest.TestCase):
                     "gh pr create --base main --head topic --title Test --body 'Not verified on stg'",
                     "gh pr create --base main --head topic --title Test --body '- iPhone では確認していない'",
                     "gh pr create --base main --head topic --title Test --body '画面での確認はしていません'",
+                    "gh pr create --base main --head topic --title Test --body '画面では確認しておりません。'",
+                    "gh pr create --base main --head topic --title Test --body '本番での挙動の説明は推測で埋めています。'",
                     f"gh pr create --base main --head topic --title Test --body-file {body}",
                 ]:
                     with self.subTest(client=client, command=command):
@@ -540,6 +542,7 @@ class RemoteMutationGuardTest(unittest.TestCase):
             "> 推測で埋めずに空のまま残します。",
             "モデルが推測を避けて計画を書かなかった",
             "推測はせず、実測値だけを記載した。",
+            "推測していません。実測値だけを記載しました。",
             "  > 未確認",
             "``未確認の `status` を表示``",
         ]:
