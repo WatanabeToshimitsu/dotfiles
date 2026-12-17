@@ -108,6 +108,22 @@ class RemoteMutationGuardTest(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertEqual(self.classify(command), "deny")
 
+    def test_denial_names_the_inspection_problem_without_echoing_input(self):
+        for command, cause in [
+            ("gh api graphql --input private-value", "--input"),
+            ("gh api graphql -F query=@private-value", "@"),
+            ("gh api repos/o/r/git/refs --input private-value", "--input"),
+            ("cd private-value && gh pr create --title Test --body Test", "PR 作成"),
+            ('gh api private-value | grep "${v#prefix}"', "シェル"),
+        ]:
+            with self.subTest(command=command):
+                output = self.run_hook({
+                    "tool_name": "Bash", "tool_input": {"command": command},
+                }, "claude")["hookSpecificOutput"]
+                self.assertEqual(output["permissionDecision"], "deny")
+                self.assertIn(cause, output["permissionDecisionReason"])
+                self.assertNotIn("private-value", str(output))
+
     def test_remote_config_is_checked_before_unsupported_push_options(self):
         with tempfile.TemporaryDirectory() as directory:
             subprocess.run(["git", "init", directory], check=True, capture_output=True)
