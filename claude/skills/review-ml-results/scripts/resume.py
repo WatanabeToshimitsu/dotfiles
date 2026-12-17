@@ -26,7 +26,7 @@ def file_hash(path):
 def input_hash(path):
     try:
         target = path.resolve(strict=True)
-        contents = file_hash(target)
+        contents = file_hash(path)
     except (OSError, RuntimeError):
         raise ValueError("cannot resolve or read input") from None
     return digest([str(path), str(target), contents])
