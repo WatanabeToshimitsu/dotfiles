@@ -104,11 +104,16 @@ together with the user instead of guessing values.
 5. Create the board page from the template reference.md names for this
    kind of work, or the default template. Picking a template creates the
    page at once, so run `ticket-browser expect-new` right before clicking
-   the template: it registers the one new page the click opens. If the
+   the template: it registers whatever page the click opens, new or not.
+   Open the menu, run `snapshot -i -c -s '.notion-overlay-container'`, and
+   click the template's own button ref there, not its nested `...` button;
+   a text search can hit a card still named after a template. If the
    board opens new pages in full instead of as a peek, the launcher goes
    back and names the URL; confirm it with the user, `allow` it, and
    continue with that page instead of creating another. Then read the URL
-   with `get url`, open the page by itself, set the title first, and fill
+   with `get url` and open the page by itself. Before any write, read its
+   creator and created time; unless the user created it just now, stop
+   without writing and report its URL. Then set the title first, and fill
    the properties and the template's sections. Properties reference.md
    lists as required must not stay empty, whichever template was used:
    the views the user works in filter on them. Set an empty one to the
