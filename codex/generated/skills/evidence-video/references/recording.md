@@ -141,10 +141,14 @@ leaves the previous take in place. Read the crop rows from one frame of the
 window video. Keep only the address bar; crop out tabs, bookmarks, extension
 icons, and the automation infobar. Move the pointer after the URL changes, as
 the take rules say: `trim_idle.py` merges a one-frame change into the
-surrounding stills and cuts it. `screencapture` also draws the real mouse pointer while it is over
-the window, so ask the user to keep it away during the take. Without macOS
-Screen Recording permission for the terminal, the window titles print empty;
-ask the user to grant it.
+surrounding stills and cuts it.
+
+`screencapture` also draws the real mouse pointer while it is over the window,
+and a newly opened headed window can take keyboard focus, so the user's typing
+shows in its address bar. Ask the user to keep the mouse away and not type
+during the take, and read the bar in a full-resolution crop of the final MP4.
+Without macOS Screen Recording permission for the terminal, the window titles
+print empty; ask the user to grant it.
 
 ## Checks
 
