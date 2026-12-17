@@ -1,0 +1,4 @@
+{
+  "file": "claude/skills/delivery-workflow/SKILL.md",
+  "remove": " When a PR template or PR skill sets the\nbody, follow it instead, without this line or step 5's commands and output."
+}
