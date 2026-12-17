@@ -50,6 +50,18 @@ class ResumeTest(unittest.TestCase):
             self.assertIn("changed", self.run_step(cmd, success=False))
         self.assertEqual((self.root / "calls").read_text(), "run\n")
 
+    def test_renaming_an_input_can_change_its_label(self):
+        self.code.write_text(
+            "from pathlib import Path\n"
+            "Path('result').write_text(next(Path().glob('*.csv')).stem)\n"
+        )
+        self.data.rename(self.root / "car.csv")
+        self.run_step(["car.csv" if arg == "data" else arg for arg in self.cmd])
+        (self.root / "car.csv").rename(self.root / "bus.csv")
+        cmd = ["bus.csv" if arg == "data" else arg for arg in self.cmd]
+        self.assertIn("changed: inputs", self.run_step(cmd, success=False))
+        self.assertEqual(self.output.read_text(), "car")
+
     def test_unverified_output_or_broken_link_is_never_overwritten(self):
         self.output.write_text("legacy")
         self.run_step(success=False)

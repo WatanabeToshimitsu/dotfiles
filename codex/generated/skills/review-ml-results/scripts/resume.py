@@ -25,7 +25,7 @@ def file_hash(path):
 
 def signature(args):
     return {
-        "inputs": [file_hash(path) for path in args.input],
+        "inputs": [digest([str(path), file_hash(path)]) for path in args.input],
         "command": digest([os.getcwd(), args.command]),
         "parameters": digest(args.param),
     }

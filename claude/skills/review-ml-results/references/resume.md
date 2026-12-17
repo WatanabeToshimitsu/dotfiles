@@ -23,8 +23,8 @@ python3 "$skill/scripts/resume.py" --output run/metrics.json \
 - The command must finish the work and validate its output before exiting
   successfully. Do not pass a background launcher. The helper checks for a
   nonempty regular file, not the meaning of its contents.
-- The adjacent `<output>.ml-run.json` holds digests of the ordered inputs,
-  working directory and command, parameters, and output. Keep it private
+- The adjacent `<output>.ml-run.json` holds digests of the ordered input
+  paths and contents, working directory, command, parameters, and output. Keep it private
   alongside the result. A matching pair skips the command and returns zero.
 - On nonzero exit, stop the pipeline. Inspect incomplete runs and conflicting
   evidence. Wait for any writer. Use a fresh path for an authorized rerun,
