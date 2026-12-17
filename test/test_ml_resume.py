@@ -62,6 +62,30 @@ class ResumeTest(unittest.TestCase):
         self.assertIn("changed: inputs", self.run_step(cmd, success=False))
         self.assertEqual(self.output.read_text(), "car")
 
+    def test_retargeting_an_input_link_can_change_its_label(self):
+        for label in ("car", "bus"):
+            directory = self.root / label
+            directory.mkdir()
+            (directory / "sample").write_text("same")
+        self.code.write_text(
+            "from pathlib import Path\n"
+            "Path('result').write_text(Path('data').resolve().parent.name)\n"
+        )
+        self.data.unlink()
+        self.data.symlink_to("car/sample")
+        self.run_step()
+        self.assertIn("reuse", self.run_step())
+        self.data.unlink()
+        self.data.symlink_to("bus/sample")
+        self.assertIn("changed: inputs", self.run_step(success=False))
+        self.assertEqual(self.output.read_text(), "car")
+
+    def test_broken_input_link_does_not_expose_its_target(self):
+        self.data.unlink()
+        self.data.symlink_to("private-target")
+        self.assertNotIn("private-target", self.run_step(success=False))
+        self.assertFalse((self.root / "calls").exists())
+
     def test_unverified_output_or_broken_link_is_never_overwritten(self):
         self.output.write_text("legacy")
         self.run_step(success=False)

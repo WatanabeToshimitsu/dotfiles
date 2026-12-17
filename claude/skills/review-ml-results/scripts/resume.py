@@ -23,9 +23,18 @@ def file_hash(path):
     return result.hexdigest()
 
 
+def input_hash(path):
+    try:
+        target = path.resolve(strict=True)
+        contents = file_hash(target)
+    except (OSError, RuntimeError):
+        raise ValueError("cannot resolve or read input") from None
+    return digest([str(path), str(target), contents])
+
+
 def signature(args):
     return {
-        "inputs": [digest([str(path), file_hash(path)]) for path in args.input],
+        "inputs": [input_hash(path) for path in args.input],
         "command": digest([os.getcwd(), args.command]),
         "parameters": digest(args.param),
     }
