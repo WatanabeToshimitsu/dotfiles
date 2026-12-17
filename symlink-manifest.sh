@@ -79,6 +79,8 @@ MANIFEST_CLAUDE_FILES=(
   skills/publish-workspace-document/SKILL.md
   skills/repository-audit/SKILL.md
   skills/review-ml-results/SKILL.md
+  skills/review-ml-results/references/resume.md
+  skills/review-ml-results/scripts/resume.py
   skills/review-ping/SKILL.md
   skills/ticket/SKILL.md
   skills/ticket/reference.example.md

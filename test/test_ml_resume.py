@@ -1,0 +1,108 @@
+import json
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+
+
+SCRIPT = Path(__file__).resolve().parents[1] / "claude/skills/review-ml-results/scripts/resume.py"
+
+
+class ResumeTest(unittest.TestCase):
+    def setUp(self):
+        self.prepare()
+
+    def prepare(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.output = self.root / "result"
+        self.data = self.root / "data"
+        self.data.write_text("original")
+        self.code = self.root / "eval.py"
+        self.code.write_text(
+            "from pathlib import Path\n"
+            "with open('calls', 'a') as f: f.write('run\\n')\n"
+            "Path('result').write_text(Path('data').read_text())\n"
+        )
+        self.cmd = [sys.executable, str(SCRIPT), "--output", "result",
+                    "--input", "eval.py", "--input", "data", "--param", "model=a",
+                    "--", sys.executable, "eval.py"]
+
+    def run_step(self, cmd=None, success=True):
+        result = subprocess.run(cmd or self.cmd, cwd=self.root, capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL)
+        self.assertEqual(result.returncode == 0, success, result.stderr)
+        return result.stdout + result.stderr
+
+    def test_success_is_reused_only_for_the_same_step(self):
+        self.run_step()
+        self.assertIn("reuse", self.run_step())
+        for path in (self.data, self.code, self.output):
+            with self.subTest(file=path.name):
+                original = path.read_bytes()
+                path.write_bytes(b"changed")
+                self.assertIn("changed", self.run_step(success=False))
+                self.assertEqual(path.read_bytes(), b"changed")
+                path.write_bytes(original)
+        for cmd in ([v if v != "model=a" else "model=b" for v in self.cmd],
+                    self.cmd + ["different"]):
+            self.assertIn("changed", self.run_step(cmd, success=False))
+        self.assertEqual((self.root / "calls").read_text(), "run\n")
+
+    def test_renaming_an_input_can_change_its_label(self):
+        self.code.write_text(
+            "from pathlib import Path\n"
+            "Path('result').write_text(next(Path().glob('*.csv')).stem)\n"
+        )
+        self.data.rename(self.root / "car.csv")
+        self.run_step(["car.csv" if arg == "data" else arg for arg in self.cmd])
+        (self.root / "car.csv").rename(self.root / "bus.csv")
+        cmd = ["bus.csv" if arg == "data" else arg for arg in self.cmd]
+        self.assertIn("changed: inputs", self.run_step(cmd, success=False))
+        self.assertEqual(self.output.read_text(), "car")
+
+    def test_unverified_output_or_broken_link_is_never_overwritten(self):
+        self.output.write_text("legacy")
+        self.run_step(success=False)
+        self.assertEqual(self.output.read_text(), "legacy")
+        self.output.unlink()
+        self.output.symlink_to("absent")
+        self.run_step(success=False)
+        self.assertFalse((self.root / "absent").exists())
+        self.assertFalse((self.root / "calls").exists())
+
+    def test_failed_or_unstable_step_cannot_be_reused(self):
+        for suffix in ("raise SystemExit(1)", "Path('data').write_text('new')",
+                       "Path('result').write_text('')", "Path('result').unlink()"):
+            with self.subTest(suffix=suffix):
+                self.prepare()
+                with self.code.open("a") as f:
+                    f.write(suffix + "\n")
+                self.run_step(success=False)
+                if self.output.exists():
+                    self.run_step(success=False)
+                    self.assertEqual((self.root / "calls").read_text(), "run\n")
+
+    def test_private_arguments_and_malformed_receipt(self):
+        cmd = self.cmd + ["sensitive-value"]
+        text = self.run_step(cmd)
+        receipt = self.root / "result.ml-run.json"
+        json.loads(receipt.read_text())
+        self.assertNotIn("sensitive-value", text + receipt.read_text())
+        receipt.write_text("{")
+        self.run_step(cmd, success=False)
+        self.assertEqual((self.root / "calls").read_text(), "run\n")
+
+    def test_concurrent_second_run_cannot_start(self):
+        with self.code.open("a") as f:
+            f.write("import sys\nprint('ready', flush=True)\nsys.stdin.readline()\n")
+        with subprocess.Popen(self.cmd, cwd=self.root, stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, text=True) as first:
+            try:
+                self.assertEqual(first.stdout.readline().strip(), "ready")
+                self.run_step(success=False)
+            finally:
+                first.communicate("\n", timeout=10)
+        self.assertEqual(first.returncode, 0)
+        self.assertEqual((self.root / "calls").read_text(), "run\n")
