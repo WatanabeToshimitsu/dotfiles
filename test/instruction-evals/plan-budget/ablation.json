@@ -1,0 +1,4 @@
+{
+  "file": "claude/CLAUDE.md",
+  "remove": "- Before costly work such as an agent fan-out or batched `claude -p` runs, run `python3 ~/.claude/hooks/plan-budget.py check --usd <estimate>` and ask when it says ask.\n"
+}

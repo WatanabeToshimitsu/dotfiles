@@ -1,0 +1,4 @@
+{
+  "file": "claude/CLAUDE.md",
+  "remove": "- The user gives standing approval to pass repository contents, private repositories included, to other agents for collaboration and review. Never pass secrets or personal data.\n"
+}
