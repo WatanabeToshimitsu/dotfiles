@@ -76,7 +76,9 @@ MANIFEST_CLAUDE_FILES=(
   skills/kintai/scripts/gh_activity.py
   skills/kintai/scripts/notion_timeline.js
   skills/kintai/scripts/teamspirit.js
+  skills/publish-workspace-document/SKILL.md
   skills/repository-audit/SKILL.md
+  skills/review-ml-results/SKILL.md
   skills/review-ping/SKILL.md
   skills/ticket/SKILL.md
   skills/ticket/reference.example.md

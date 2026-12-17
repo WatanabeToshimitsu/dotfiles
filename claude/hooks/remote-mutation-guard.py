@@ -243,7 +243,8 @@ def classify_words(words):
                      word.startswith(("-f", "-F", "--field=", "--raw-field=", "--input=")) for word in args)
         opaque_input = "--input" in values or any(re.search(r"(?:^|=)@", word) for word in args[1:])
         if (endpoint.endswith("graphql") or "/git/refs" in endpoint) and opaque_input:
-            return "deny", {"reason": OPAQUE_REASON}
+            source = "--input" if "--input" in values else "@"
+            return "deny", {"reason": f"gh api の {source} を使った入力は内容を検査できません。公開操作を止めてください。"}
         if "/git/refs" in endpoint and ((method or "").upper() == "DELETE" or re.search(r"\bforce[=:]true\b", joined)):
             return "deny", {"reason": FORCE_REASON}
         if "createPullRequest" in joined or (
@@ -325,7 +326,9 @@ def classify_unparsed(command):
     except OpaquePositionalEval as error:
         return "deny", {"reason": str(error)}
     except Exception:
-        return ("deny", {"reason": OPAQUE_REASON}) if KEYWORD_FALLBACK.search(command) else ("continue", {})
+        if KEYWORD_FALLBACK.search(command):
+            return "deny", {"reason": "シェル構文を解析できず、GitHub への書き込みの有無を判別できません。操作を分けてください。"}
+        return "continue", {}
 
 
 def spawned_publication(parsed):
@@ -353,7 +356,7 @@ def classify_shell(command):
         if decision == "pr":
             result = decision, detail
     if result[0] == "pr" and len(parsed.commands) > 1:
-        return "deny", {"reason": OPAQUE_REASON}
+        return "deny", {"reason": "PR 作成が他の操作と混在しています。準備を済ませてから PR 作成だけを単独で呼び出してください。"}
     if result[0] == "continue" and pushes:
         result = "continue", {"pushes": pushes}
     return result

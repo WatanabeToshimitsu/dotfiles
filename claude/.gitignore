@@ -21,7 +21,9 @@ skills/*
 !skills/evidence-video/
 !skills/expand-tool-output/
 !skills/kintai/
+!skills/publish-workspace-document/
 !skills/repository-audit/
+!skills/review-ml-results/
 !skills/review-ping/
 !skills/ticket/
 # Concrete IDs, board URLs, and option labels stay local: this repo is public

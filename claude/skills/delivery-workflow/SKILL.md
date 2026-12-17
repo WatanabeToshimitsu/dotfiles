@@ -74,6 +74,15 @@ still run.
    Create a Draft only when needed. Once the PR exists, attach approved
    evidence videos as `evidence-video` describes. After creating a PR, run
    the `ticket` skill's evidence workflow when that skill is available.
+   For comments, PRs, and replies, draft directly from the evidence.
+   Compare only observed outcomes. Leave out hypothetical benefits entirely,
+   including notes about checking them later. If a gap matters to the decision,
+   run the check now within scope. If blocked, name the affected decision,
+   the blocker, and the smallest action needed to resolve it.
+   Judge completion against the whole request. If the next step needs the
+   user's review, decision, or merge, name the action and expected response
+   on the user task line. A green Draft PR can still be waiting on the user.
+   Use `なし` only if they can walk away without stalling the work.
 9. After live confirmation that this task's PR is merged, clean up only its
    local worktree and branch without asking; the user authorized it in advance.
    Verify their HEAD still matches the merged PR HEAD. Keep checkouts with
