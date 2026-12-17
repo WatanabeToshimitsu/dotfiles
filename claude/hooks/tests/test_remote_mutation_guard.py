@@ -511,6 +511,50 @@ class RemoteMutationGuardTest(unittest.TestCase):
             }, "claude")
             self.assertEqual(output["hookSpecificOutput"]["permissionDecision"], "deny")
 
+    def test_unverified_claims_in_pr_body_are_denied(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.topic_repo(directory)
+            body = Path(directory) / "body.md"
+            body.write_text("## Note\n- stg でも同じに見える見込みだが、確かめてはいない\n")
+            for client in ["claude", "codex"]:
+                for command in [
+                    "gh pr create --base main --head topic --title Test --body '画面ではまだ確かめていない'",
+                    "gh pr create --base main --head topic --title Test --body 'Not verified on stg'",
+                    "gh pr create --base main --head topic --title Test --body '- iPhone では確認していない'",
+                    f"gh pr create --base main --head topic --title Test --body-file {body}",
+                ]:
+                    with self.subTest(client=client, command=command):
+                        output = self.run_hook({
+                            "tool_name": "Bash", "cwd": directory,
+                            "tool_input": {"command": command},
+                        }, client)["hookSpecificOutput"]
+                        self.assertEqual(output["permissionDecision"], "deny")
+                        self.assertIn("セッションでユーザーに聞いて", output["permissionDecisionReason"])
+
+    def test_quoted_or_negated_unverified_words_do_not_block_the_pr(self):
+        for body in [
+            "doctor は「未検証」と判定しても正常終了する",
+            "`test_unverified_input` を足した",
+            "```\n$ run\nnot verified: 0\n```",
+            "> 推測で埋めずに空のまま残します。",
+            "モデルが推測を避けて計画を書かなかった",
+        ]:
+            with self.subTest(body=body):
+                blocked, _, _ = self.guard.inspect_pr("/tmp", {"title": "Test", "body": body, "explicit_text": True})
+                self.assertFalse(blocked)
+
+    def test_unverified_words_only_in_commits_do_not_block_the_pr(self):
+        with tempfile.TemporaryDirectory() as directory:
+            git = self.topic_repo(directory)
+            (Path(directory) / "app.txt").write_text("未確認\n")
+            git("commit", "-am", "見込み")
+            git("update-ref", "refs/remotes/origin/topic", git("rev-parse", "topic"))
+            output = self.run_hook({
+                "tool_name": "Bash", "cwd": directory,
+                "tool_input": {"command": "gh pr create --base main --head topic --title Test --body Clean"},
+            }, "claude")["hookSpecificOutput"]
+            self.assertNotIn("permissionDecision", output)
+
     def test_intermediate_commits_are_scanned_even_after_secret_removal(self):
         with tempfile.TemporaryDirectory() as directory:
             def git(*args):
