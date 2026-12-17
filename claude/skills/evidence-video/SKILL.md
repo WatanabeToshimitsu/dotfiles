@@ -11,8 +11,11 @@ a visible pointer, readable pauses, no dead time. Commands and mock code are in
 
 ## Required steps
 
-1. **Shot list.** Per scene: the steps, the result that must be visible, and
-   the dev writes one take makes. Unless
+1. **Shot list.** First list the user-facing screens and actions the diff
+   reaches, found by grepping the uses of each changed constant, type, schema,
+   and function. Film each, or give a one-line reason to skip it, and show
+   this list with the shot list. Per scene: the steps, the result that must be
+   visible, and the dev writes one take makes. Unless
    you deliver the PR in a private or internal repository, ask
    whether to attach the MP4s to a PR you name; say that an upload cannot be
    undone and is public on a public repository. If the automatic permission
@@ -44,7 +47,10 @@ a visible pointer, readable pauses, no dead time. Commands and mock code are in
    about 1.5 s. If no result appears within 15 s, stop the take and report;
    never press again. A write whose outcome is unknown counts as made. If the
    recording cannot keep up, scroll parts that never stop moving, such as
-   camera feeds, out of view and record with `--fps 10`.
+   camera feeds, out of view and record with `--fps 10`. `record` captures
+   only the page; when a scene shows its result in the address bar, such as
+   opening a shared link, also record the window as the reference's Address
+   bar section says.
 7. **Trim.** `python3 -I <skill-dir>/scripts/trim_idle.py <raw>.mp4 <final>.mp4`
    keeps 1.2 s of each still stretch. Deliver MP4, not GIF: GitHub plays it
    inline and text stays readable.
