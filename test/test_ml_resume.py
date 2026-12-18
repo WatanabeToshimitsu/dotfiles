@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -49,6 +50,17 @@ class ResumeTest(unittest.TestCase):
                     self.cmd + ["different"]):
             self.assertIn("changed", self.run_step(cmd, success=False))
         self.assertEqual((self.root / "calls").read_text(), "run\n")
+
+    @unittest.skipUnless(hasattr(os, "O_SEARCH") or hasattr(os, "O_PATH"), "requires search-only descriptors")
+    def test_running_and_reusing_a_step_does_not_require_listing_the_output_directory(self):
+        directory = self.root / "drop"
+        directory.mkdir()
+        self.addCleanup(directory.chmod, 0o700)
+        directory.chmod(0o300)
+        self.cmd[3] = "drop/result"
+        self.code.write_text("from pathlib import Path\nPath('drop/result').write_text('ok')\n")
+        self.run_step()
+        self.assertIn("reuse", self.run_step())
 
     def test_renaming_an_input_can_change_its_label(self):
         self.code.write_text(

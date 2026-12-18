@@ -49,7 +49,9 @@ def output_hash(path):
 
 def run(args):
     # Keep reservation and cleanup in the same directory across renames and link changes.
-    directory = os.open(args.output.parent, os.O_RDONLY | os.O_DIRECTORY)
+    # Opening a known file only needs search access to its parent.
+    access = getattr(os, "O_SEARCH", getattr(os, "O_PATH", os.O_RDONLY))
+    directory = os.open(args.output.parent, access | os.O_DIRECTORY)
     try:
         run_step(args, directory)
     finally:
