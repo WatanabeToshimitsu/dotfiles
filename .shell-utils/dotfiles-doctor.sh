@@ -244,8 +244,8 @@ check_mcp_servers() {
       [ -n "$name" ] || name="unknown"
       if [[ "$plain" == *Connected* ]]; then
         connected=$((connected + 1))
-      elif [[ "$plain" == *"Needs authentication"* ]]; then
-        # Unused claude.ai connectors stay unauthenticated by choice, so they are not drift.
+      elif [[ "$name" == "claude.ai "* && "$plain" == *"Needs authentication"* ]]; then
+        # Unused claude.ai connectors stay unauthenticated by choice; servers the user added still warn.
         awaiting=$((awaiting + 1))
         awaiting_names="${awaiting_names:+$awaiting_names, }$name"
       elif [[ "$plain" == *"command not found"* || "$plain" == *ENOENT* || "$plain" == *Invalid* || "$plain" == *invalid* ]]; then

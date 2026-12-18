@@ -138,6 +138,17 @@ assert_contains "2 MCP server(s) awaiting authentication (not counted): claude.a
 assert_contains "1 MCP server(s) connected" "$mcp_auth_output"
 assert_not_contains "unrecognized status" "$mcp_auth_output"
 
+# A server the user added still warns when its authentication lapses.
+run_claude_mcp_list() {
+  printf 'atlassian-http: https://mcp.atlassian.example/v1/mcp (HTTP) - ! Needs authentication\n'
+}
+
+mcp_user_auth_output="$TEST_OUTPUT_DIR/mcp-user-needs-auth"
+WARNINGS=0
+check_mcp_servers > "$mcp_user_auth_output"
+[ "$WARNINGS" -eq 1 ] || fail "user MCP server awaiting authentication produced $WARNINGS warning(s), expected 1"
+assert_not_contains "awaiting authentication (not counted)" "$mcp_user_auth_output"
+
 run_claude_mcp_list() {
   printf 'odd: command - ? Pending\n'
 }
