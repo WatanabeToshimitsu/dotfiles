@@ -477,6 +477,11 @@
           },
           {
             "type": "command",
+            "command": "python3 \"$HOME/.claude/hooks/unchecked-report-guard.py\"",
+            "timeout": 10
+          },
+          {
+            "type": "command",
             "command": "python3 \"$HOME/.claude/hooks/herdr-session-status.py\"",
             "timeout": 10
           }
