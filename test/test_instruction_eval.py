@@ -39,7 +39,9 @@ class BuildPluginTest(unittest.TestCase):
         (self.root / "claude" / "settings.json").write_text('{"language": "日本語"}')
         (self.root / "claude" / "CLAUDE.md").write_text("global\n- report state after a check\n")
         (self.root / "CLAUDE.md").write_text("project\n")
-        (self.root / "claude" / "skills" / "flow" / "SKILL.md").write_text("skill\n- ask in the session\n")
+        name = "claude/skills/flow/SKILL.md"
+        (self.root / name).write_text("skill\n- ask in the session\n")
+        self.skills = {name: self.root / name}
         self.case = base / "cases" / "state"
         (self.case / "graders").mkdir(parents=True)
         (self.case / "prompt.md").write_text("---\nmax_turns: 3\n---\n\nhi\n")
@@ -51,7 +53,9 @@ class BuildPluginTest(unittest.TestCase):
 
     def build(self, ablation, ablate):
         (self.case / "ablation.json").write_text(json.dumps(ablation))
-        return instruction_eval.build_plugin(self.root, self.case, self.out / ("off" if ablate else "on"), ablate)
+        target = self.out / ("off" if ablate else "on")
+        plugin, _ = instruction_eval.build_plugin(self.root, self.case, target, ablate, self.skills)
+        return plugin
 
     def test_prompt_opens_with_both_instruction_files_and_keeps_the_case_prompt(self):
         plugin = self.build({"file": "claude/CLAUDE.md", "remove": "- report state after a check\n"}, False)
@@ -83,6 +87,33 @@ class BuildPluginTest(unittest.TestCase):
         off = (off_plugin / "evals" / "state" / "prompt.md").read_text().replace(str(off_plugin), "<plugin>")
         self.assertEqual(on.replace("- report state after a check\n", "", 1), off)
 
+    def test_both_plugins_exclude_local_files_and_removal_instructions(self):
+        skill = self.root / "claude" / "skills" / "flow"
+        (skill / "reference.md").write_text("local only")
+        (skill / "notes.md").write_text("local only")
+        (skill / "link.md").symlink_to(skill / "notes.md")
+        (skill / "reference.example.md").write_text("sample")
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        subprocess.run(["git", "add", "SKILL.md", "link.md", "reference.md", "reference.example.md"],
+                       cwd=skill, check=True)
+        self.skills = instruction_eval.skill_files(self.root)
+        (skill / "reference.example.md").write_text("edited sample")
+        (self.case / "ablation.json.bak").write_text("stale removal")
+        for ablate in (False, True):
+            with self.subTest(ablate=ablate):
+                plugin = self.build({"file": "CLAUDE.md", "remove": "project"}, ablate)
+                files = plugin / "skills" / "flow"
+                self.assertEqual(sorted(p.name for p in files.iterdir()), ["SKILL.md", "reference.example.md"])
+                self.assertEqual((files / "reference.example.md").read_text(), "edited sample")
+                case = plugin / "evals" / "state"
+                self.assertEqual(sorted(p.name for p in case.iterdir()), ["graders", "prompt.md"])
+                self.assertTrue((case / "graders" / "g.md").is_file())
+
+    def test_rejects_a_grader_link_before_copying_its_target(self):
+        (self.case / "graders" / "link.md").symlink_to(self.case / "ablation.json")
+        with self.assertRaisesRegex(SystemExit, "link.md"):
+            self.build({"file": "CLAUDE.md", "remove": "project"}, True)
+
     def test_ablation_can_remove_several_passages(self):
         (self.root / "claude" / "CLAUDE.md").write_text("global\n- one\n- two\n")
         plugin = self.build({"file": "claude/CLAUDE.md", "remove": ["- one\n", "- two\n"]}, True)
@@ -99,6 +130,9 @@ class BuildPluginTest(unittest.TestCase):
     def evaluate(self, out, *args, runs=None, status=0, wrong_case=False):
         def evaluate_plugin(command, **kwargs):
             path = Path(command[command.index("--json") + 1])
+            if path.parent.parent.name == "state":
+                self.assertEqual(command[command.index("--allow-tools") + 1:command.index("--json")],
+                                 [f"Read(/{path.parent / 'plugin'}/**)", "Write"])
             score = int(path.parent.name == "current")
             results = [{"score": score, "error": None}] * 3
             if runs is not None and not score:
@@ -107,10 +141,12 @@ class BuildPluginTest(unittest.TestCase):
             path.write_text(json.dumps({"cases": [case], "costUsd": 0}))
             return subprocess.CompletedProcess(command, status)
 
-        (self.case / "ablation.json").write_text(json.dumps({"file": "CLAUDE.md", "remove": "project"}))
+        (self.case / "ablation.json").write_text(json.dumps(
+            {"file": "CLAUDE.md", "remove": "project", "allow_tools": ["Write"]}))
         output = io.StringIO()
         with patch.object(instruction_eval, "ROOT", self.root), \
                 patch.object(instruction_eval, "CASES", self.case.parent), \
+                patch.object(instruction_eval, "skill_files", return_value=self.skills), \
                 patch.object(sys, "argv", [str(SCRIPT), "--out", str(out), *args]), \
                 patch.object(subprocess, "run", side_effect=evaluate_plugin) as run, \
                 redirect_stdout(output), self.assertRaises(SystemExit) as stopped:
