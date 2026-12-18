@@ -40,7 +40,6 @@ MANIFEST_CLAUDE_FILES=(
   CLAUDE.md
   loop.md
   settings.json
-  sandbox-canary.json
   claude-powerline.json
   hooks/notification.sh
   hooks/post-ts-lint.sh
