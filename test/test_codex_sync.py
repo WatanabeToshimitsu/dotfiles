@@ -935,6 +935,29 @@ class PythonRuntimeTest(unittest.TestCase):
                               env={'HOME': str(self.home), 'PATH': str(self.bin),
                                    'FIXTURE_EXIT': str(fixture_exit)})
 
+    def test_full_install_uses_npx_from_new_volta_toolchain(self):
+        (self.home / '.codex/dotfiles-sync/state.json').unlink()
+        (self.root / 'agent-skills.txt').write_text('fixture/skills:demo\n')
+        (self.home / '.volta/bin').mkdir(parents=True)
+        self.script('npx-stub', '#!/bin/bash\necho "fixture npx: $*"\n')
+        script = """
+            source "$1"
+            brew() { :; }
+            setup_symlinks() { :; }
+            setup_launchd() { :; }
+            volta() {
+                case "$*" in
+                    "which node") return 1 ;;
+                    "install node") /bin/ln -s "$(command -v npx-stub)" "$HOME/.volta/bin/npx" ;;
+                esac
+            }
+            setup_macos || exit 1
+            ! command -v npx
+        """
+        result = self.run_entry(['bash', '-c', script, 'bash', str(self.root / 'install.sh')])
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('fixture npx: -y skills add fixture/skills ', result.stdout)
+
     def test_entrypoints_select_supported_alias_or_report_unmet_requirement(self):
         for situation in ('old-plus-alias', 'unsupported-only', 'missing'):
             for name in ('python3', 'python3.13'):

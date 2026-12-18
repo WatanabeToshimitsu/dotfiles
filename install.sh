@@ -420,6 +420,9 @@ setup_cli_tools() {
     done
   fi
 
+  # A first Volta install can create npx before the shell has loaded its PATH.
+  PATH="$PATH:${VOLTA_HOME:-$HOME/.volta}/bin" setup_agent_skills
+
   if command -v uv > /dev/null 2>&1; then
     if command -v headroom > /dev/null 2>&1 \
       && headroom --version 2>/dev/null | grep -q 'version 0\.36\.5$'; then
@@ -505,7 +508,6 @@ setup_profile() {
   fi
   setup_symlinks "$DOTFILES_DIR" || return 1
   if [ "$1" = full ]; then
-    setup_agent_skills
     CODEX_HOME="$HOME/.codex" setup_herdr "$mode" || return 1
   fi
   # Herdr adds its own SessionStart group. Append ours afterward.
