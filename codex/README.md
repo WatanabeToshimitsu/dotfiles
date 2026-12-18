@@ -172,6 +172,29 @@ References: [instruction discovery](https://learn.chatgpt.com/docs/agent-configu
 [native hook trust](https://learn.chatgpt.com/docs/hooks),
 [app-server discovery](https://learn.chatgpt.com/docs/app-server).
 
+## Optional Herdr Spaces status for Codex CLI
+
+With the dotfiles symlinks and shared reply instructions installed, Codex can
+reuse `~/.claude/hooks/herdr-session-status.py`. Keep Herdr's own integration
+for agent state. This hook clears the previous status on session start or
+prompt submission, then uses the final two status lines to show the task or
+progress and name a single-pane workspace. It leaves custom names alone.
+
+From the repo root, preview the merged file locally without writing it:
+
+```sh
+jq --slurpfile add codex/herdr-hooks.json '
+  reduce ($add[0].hooks | to_entries[]) as $event (.;
+    .hooks[$event.key] += ($event.value - (.hooks[$event.key] // [])))
+' "${CODEX_HOME:-$HOME/.codex}/hooks.json" | less
+```
+
+Append the new groups from [herdr-hooks.json](herdr-hooks.json) once to their
+respective event arrays in that file. Keep existing groups in place. If there
+is no file, use the example as the initial file. In Codex CLI, review the
+three commands in `/hooks` and trust them only after checking the linked
+script. Start a new session in Herdr. To opt out, remove only those groups.
+
 ## Permission parity with Claude Code
 
 Exec rules are the exception to native approval rules.

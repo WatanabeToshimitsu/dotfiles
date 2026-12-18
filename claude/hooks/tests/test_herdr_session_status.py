@@ -53,12 +53,12 @@ class HerdrSessionStatusTest(unittest.TestCase):
             "FAKE_HERDR_LOG": str(self.log),
         }
 
-    def run_hook(self, reply=REPLY, label="dotfiles", tokens=None, pane_count=1, **payload):
+    def run_hook(self, reply=REPLY, label="dotfiles", tokens=None, pane_count=1, command=None, **payload):
         self.env["FAKE_HERDR_WORKSPACE"] = json.dumps(
             {"label": label, "pane_count": pane_count, "tokens": tokens or {}}
         )
         result = subprocess.run(
-            [sys.executable, str(SCRIPT)],
+            command or [sys.executable, str(SCRIPT)],
             input=json.dumps(
                 {"hook_event_name": "Stop", "last_assistant_message": reply, "cwd": "/repos/dotfiles", **payload}
             ),
@@ -141,6 +141,13 @@ class HerdrSessionStatusTest(unittest.TestCase):
 
         self.assertEqual(status["now"], "完了")
 
+    def test_reads_status_before_a_trailing_codex_memory_citation(self) -> None:
+        citation = "\n\n<oai-mem-citation>\n<citation_entries>\nprivate\n</citation_entries>\n</oai-mem-citation>\n"
+        calls = self.run_hook(REPLY + citation)
+
+        self.assertEqual(self.renames(calls), [["workspace", "rename", "w1", "状態表示 herdr"]])
+        self.assertEqual(self.status(calls)["task"], "PR の差分を見て、マージし")
+
     def test_keeps_the_previous_status_when_the_reply_has_no_status_lines(self) -> None:
         self.assertEqual(self.run_hook("了解です。"), [])
 
@@ -184,6 +191,24 @@ class HerdrSessionStatusTest(unittest.TestCase):
                 calls = [json.loads(line) for line in self.log.read_text(encoding="utf-8").splitlines()]
                 cleared = {"task": "", "task2": "", "task3": "", "now": "", "done": ""}
                 self.assertEqual(self.status(calls), cleared)
+                self.log.unlink()
+
+    def test_codex_hooks_clear_and_report_in_spaces(self) -> None:
+        config = SCRIPT.parents[2] / "codex/herdr-hooks.json"
+        hooks = json.loads(config.read_text(encoding="utf-8"))["hooks"]
+        home = self.log.parent
+        self.env["HOME"] = str(home)
+        (home / ".claude").mkdir()
+        (home / ".claude/hooks").symlink_to(SCRIPT.parent)
+        for event in ("SessionStart", "UserPromptSubmit", "Stop"):
+            with self.subTest(event=event):
+                group, = hooks[event]
+                if event == "SessionStart":
+                    self.assertTrue(matcher_selects(group.get("matcher"), "startup"))
+                handler, = group["hooks"]
+                calls = self.run_hook(hook_event_name=event, command=["sh", "-c", handler["command"]])
+                status = self.status(calls, ("workspace", "w1"))
+                self.assertEqual(status["task"], "PR の差分を見て、マージし" if event == "Stop" else "")
                 self.log.unlink()
 
     def test_reports_the_same_status_to_the_workspace(self) -> None:
