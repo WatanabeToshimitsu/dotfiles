@@ -1,0 +1,4 @@
+{
+  "file": "claude/skills/delivery-workflow/references/goals.md",
+  "remove": "\n  A worker nobody watches, such as a `claude -p` run, gets a frontier model at\n  `high` effort or above and launches only after the usage check clears it.\n  Its `/goal` stops on any approval request. It also stops on a denial unless\n  the denial names an accepted form of the same action; it may reissue that\n  form once."
+}
