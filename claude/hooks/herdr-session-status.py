@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Claude Code hook: show a session's goal and the user's task in the herdr sidebar.
+"""Claude Code and Codex hook: show a session's goal and the user's task in the herdr sidebar.
 
 On Stop, reads the two status lines that end a reply, reports them to the session's herdr pane
 and workspace, and names the workspace after the goal. On UserPromptSubmit, clears the status, since the user
@@ -14,6 +14,7 @@ import subprocess
 import sys
 import unicodedata
 
+# Keep one source so either CLI can clear the previous session in the same pane.
 SOURCE = "claude:session-status"
 GOAL = re.compile(r"^目的[:：]\s*(.+?)\s+[─—–-]\s+いま[:：]\s*(.+)$")
 TASK = re.compile(r"^ユーザーのタスク[:：]\s*(.+)$")
@@ -92,7 +93,10 @@ def main():
         report(pane, project=project(cwd), task="", task2="", task3="", now="", done="")
         return
 
-    lines = [line.strip() for line in (data.get("last_assistant_message") or "").rstrip().splitlines()]
+    reply = (data.get("last_assistant_message") or "").rstrip()
+    if reply.endswith("</oai-mem-citation>"):
+        reply = reply.rpartition("\n<oai-mem-citation>")[0].rstrip()
+    lines = [line.strip() for line in reply.splitlines()]
     if lines and lines[-1].startswith("```"):
         lines.pop()
     # Only the reply's last two lines count: the same lines quoted mid-reply are an example.
