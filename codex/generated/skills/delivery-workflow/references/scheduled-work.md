@@ -1,13 +1,41 @@
 # Scheduled repository work
 
-A run's contract is its approved goal or task prompt. Past runs:
-[a read-only Desktop scheduled task](https://github.com/WatanabeToshimitsu/dotfiles/issues/60)
-and [one unattended `/goal` run to a PR](https://github.com/WatanabeToshimitsu/dotfiles/issues/428).
+Past runs:
+[a read-only Desktop scheduled task](https://github.com/WatanabeToshimitsu/dotfiles/issues/60),
+a weekly read-only retrospective automation, and
+[one unattended goal run to a PR](https://github.com/WatanabeToshimitsu/dotfiles/issues/428).
+
+## Prepare a proposal the user can decide on
+
+Start from the user's desired outcome, allowed scope, time or iteration limits,
+and decisions they want to retain. Infer commands, checks, and implementation
+details from repository guidance and existing code before asking questions.
+Ask only for unresolved choices that affect intent, authority, cost, or risk.
+
+Draft a project Loop contract using the
+[contract template](https://github.com/WatanabeToshimitsu/dotfiles/blob/main/templates/loop-contract.md).
+The template and
+[dotfiles example](https://github.com/WatanabeToshimitsu/dotfiles/blob/main/docs/dotfiles-loop-contract.example.md)
+are references, not approval. Explain the proposed outcome, allowed changes,
+execution environment, limits, stop conditions, and where the user will see
+results. The agent fills in the technical details for review.
+
+Include discovery sources and priorities, allowed paths/commands/services,
+forbidden actions, checks that establish success, durable state, rollback,
+and time/iteration/usage/risk budgets. Keep unavailable or ambiguous evidence
+explicit. Do not represent a draft or an example as an approved contract.
 
 ## Select an available runner
 
 Use the client's native scheduling tools when available and follow their current
 instructions. Confirm the runner's actual capabilities before proposing it.
+
+| Requirement | Candidate runner |
+| --- | --- |
+| Short polling while the current session stays open | In-session loop |
+| Access to local files while the machine and app are running | Desktop scheduled task |
+| Work while the local machine is off | Cloud routine with explicitly authorized repository/service access |
+| React to PR or CI events | Repository CI workflow |
 
 Cloud and CI work must not depend on local uncommitted state. Each scheduled
 local write run uses an isolated worktree. Do not change providers, permissions,
@@ -27,7 +55,7 @@ handoff and stop. It does not permit edits, Git/GitHub mutations, external write
 new initiatives, or scheduling the next run. Follow any narrower project rules.
 
 Apply the delivery stage contract to authorized changes, including ownership,
-independent review, one writer, and verification. A contract does not grant
+independent review, one writer, and verification. A Loop contract does not grant
 auto-merge, production operations, secret changes, or permanent PR-creation
 approval. Follow the
 [publication guidance](https://github.com/WatanabeToshimitsu/dotfiles/blob/main/docs/pr-approval.md)
