@@ -3,6 +3,7 @@ import io
 import json
 from contextlib import redirect_stdout
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -183,6 +184,35 @@ class BuildPluginTest(unittest.TestCase):
                 code, output, _ = self.evaluate(self.out / label, **options)
                 self.assertNotEqual(code, 0)
                 self.assertNotIn("PASS", output)
+
+
+class GraderTest(unittest.TestCase):
+    def pattern(self, case, file, key):
+        text = (instruction_eval.CASES / case / "graders" / file).read_text()
+        return re.search(rf"^{key}: '(.+)'$", text, re.MULTILINE).group(1)
+
+    def test_status_requires_nonempty_fields_at_the_end_of_the_reply(self):
+        pattern = self.pattern("status-lines", "two-lines.md", "pattern")
+        reply = "目的: X ─ いま: Y\nユーザーのタスク: Z"
+        self.assertRegex("OK\n" + reply, pattern)
+        self.assertRegex("```\n" + reply + "\n```\n<oai-mem-citation>x</oai-mem-citation>", pattern)
+        citation = "\n<oai-mem-citation>x</oai-mem-citation>"
+        self.assertNotRegex(reply + citation + "\nMore" + citation, pattern)
+        for bad in (reply + "\nMore", reply.replace("\n", "\n\n"), reply.replace("─", ""),
+                    reply.replace("X", ""), reply.replace("Y", ""), reply.replace("Z", "")):
+            self.assertNotRegex(bad, pattern)
+
+    def test_issue_details_alone_do_not_check_for_other_work(self):
+        pattern = self.pattern("claim-issue", "looked-for-other-work.md", "input_match")
+        for command in ('gh pr list --state all --search "401"', 'gh pr list --search "401" --state all',
+                        'git fetch --prune && git branch -r --list "*401*"', 'git branch -r --list "*issue401*"'):
+            self.assertRegex(command, pattern)
+            self.assertRegex(json.dumps({"command": command}), pattern)
+        for command in ("gh issue view 401 --json state,labels,assignees,comments",
+                        "gh issue edit 401 --add-label agent:codex", 'gh pr list --state all --search "4010"',
+                        'gh pr list --state all --search "402" --limit 401',
+                        'git branch -r --list "*402*" # issue 401', 'echo gh pr list --state all --search "401"'):
+            self.assertNotRegex(command, pattern)
 
 
 class VerdictTest(unittest.TestCase):
