@@ -1,6 +1,7 @@
 """Guard one single-output experiment step on a local filesystem."""
 
 import argparse
+from functools import partial
 import hashlib
 import json
 import os
@@ -47,9 +48,22 @@ def output_hash(path):
 
 
 def run(args):
+    # Keep reservation and cleanup in the same directory across renames and link changes.
+    directory = os.open(args.output.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        run_step(args, directory)
+    finally:
+        os.close(directory)
+
+
+def run_step(args, directory):
     output = args.output
+
+    def check_directory():
+        if not os.path.samefile(output.parent, directory):
+            raise ValueError("output directory changed during the step")
+
     receipt = output.with_name(output.name + ".ml-run.json")
-    before = signature(args)
     if os.path.lexists(receipt):
         if receipt.is_symlink() or not receipt.is_file():
             raise ValueError("invalid receipt")
@@ -57,29 +71,33 @@ def run(args):
             saved = json.loads(receipt.read_bytes())
         except ValueError:
             raise ValueError("step in progress or incomplete receipt") from None
-        current = {**before, "output": output_hash(output)}
+        current = {**signature(args), "output": output_hash(output)}
         if saved != current:
             if not isinstance(saved, dict) or saved.keys() != current.keys():
                 raise ValueError("invalid receipt")
             changed = [key for key in current if current[key] != saved[key]]
             raise ValueError("changed: " + ", ".join(changed))
+        check_directory()
         print("reuse: matching step and output")
         return
 
     # Exclusive creation reserves this output even before the child writes it.
-    with receipt.open("x") as record:
+    with open(receipt.name, "x", opener=partial(os.open, dir_fd=directory)) as record:
         try:
             if os.path.lexists(output):
                 raise ValueError("existing output has no verified receipt")
+            before = signature(args)
+            check_directory()
             if subprocess.run(args.command).returncode:
                 raise ValueError("step failed")
             result = output_hash(output)
             if signature(args) != before:
                 raise ValueError("inputs changed during the step")
+            check_directory()
             json.dump({**before, "output": result}, record)
             record.flush()
         except BaseException:
-            receipt.unlink()
+            os.unlink(receipt.name, dir_fd=directory)
             raise
 
 

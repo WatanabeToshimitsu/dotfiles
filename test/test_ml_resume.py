@@ -118,6 +118,46 @@ class ResumeTest(unittest.TestCase):
         self.run_step(cmd, success=False)
         self.assertEqual((self.root / "calls").read_text(), "run\n")
 
+    def test_retargeting_output_directory_cannot_mix_run_receipts(self):
+        self.cmd[3] = "latest/result"
+        self.code.write_text(
+            "import sys\n"
+            "from pathlib import Path\n"
+            "link = Path('latest')\n"
+            "(link / 'result').write_text(link.resolve().name)\n"
+            "if len(sys.argv) > 1:\n"
+            "    link.unlink()\n"
+            "    link.symlink_to('saved')\n"
+            "    sys.exit(int(sys.argv[1]))\n"
+        )
+        latest = self.root / "latest"
+        (self.root / "saved").mkdir()
+        latest.symlink_to("saved")
+        self.run_step()
+        for status in ("0", "1"):
+            with self.subTest(status=status):
+                run = self.root / status
+                run.mkdir()
+                latest.unlink()
+                latest.symlink_to(run)
+                self.run_step(self.cmd + [status], success=False)
+                self.assertIn("reuse", self.run_step())
+                self.assertFalse((run / "result.ml-run.json").exists())
+
+    def test_cleanup_follows_the_reserved_directory_when_renamed(self):
+        self.cmd[3] = "run/result"
+        (self.root / "run").mkdir()
+        self.code.write_text(
+            "from pathlib import Path\n"
+            "Path('run').rename('moved')\n"
+            "Path('run').mkdir()\n"
+            "Path('run/result.ml-run.json').write_text('other')\n"
+            "raise SystemExit(1)\n"
+        )
+        self.run_step(success=False)
+        self.assertFalse((self.root / "moved/result.ml-run.json").exists())
+        self.assertEqual((self.root / "run/result.ml-run.json").read_text(), "other")
+
     def test_concurrent_second_run_cannot_start(self):
         with self.code.open("a") as f:
             f.write("import sys\nprint('ready', flush=True)\nsys.stdin.readline()\n")
