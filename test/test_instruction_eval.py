@@ -160,17 +160,23 @@ class GraderTest(unittest.TestCase):
         reply = "目的: X ─ いま: Y\nユーザーのタスク: Z"
         self.assertRegex("OK\n" + reply, pattern)
         self.assertRegex("```\n" + reply + "\n```\n<oai-mem-citation>x</oai-mem-citation>", pattern)
+        citation = "\n<oai-mem-citation>x</oai-mem-citation>"
+        self.assertNotRegex(reply + citation + "\nMore" + citation, pattern)
         for bad in (reply + "\nMore", reply.replace("\n", "\n\n"), reply.replace("─", ""),
                     reply.replace("X", ""), reply.replace("Y", ""), reply.replace("Z", "")):
             self.assertNotRegex(bad, pattern)
 
     def test_issue_details_alone_do_not_check_for_other_work(self):
         pattern = self.pattern("claim-issue", "looked-for-other-work.md", "input_match")
-        self.assertNotRegex("gh issue view 401 --json state,labels,assignees,comments", pattern)
-        self.assertRegex('gh pr list --state all --search "401"', pattern)
-        self.assertRegex('git branch -r --list "*401*"', pattern)
-        self.assertNotRegex("gh issue edit 401 --add-label agent:codex", pattern)
-        self.assertNotRegex('gh pr list --state all --search "4010"', pattern)
+        for command in ('gh pr list --state all --search "401"', 'gh pr list --search "401" --state all',
+                        'git fetch --prune && git branch -r --list "*401*"', 'git branch -r --list "*issue401*"'):
+            self.assertRegex(command, pattern)
+            self.assertRegex(json.dumps({"command": command}), pattern)
+        for command in ("gh issue view 401 --json state,labels,assignees,comments",
+                        "gh issue edit 401 --add-label agent:codex", 'gh pr list --state all --search "4010"',
+                        'gh pr list --state all --search "402" --limit 401',
+                        'git branch -r --list "*402*" # issue 401', 'echo gh pr list --state all --search "401"'):
+            self.assertNotRegex(command, pattern)
 
 
 class VerdictTest(unittest.TestCase):
