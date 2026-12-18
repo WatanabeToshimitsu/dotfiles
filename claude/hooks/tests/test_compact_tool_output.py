@@ -85,9 +85,12 @@ class CompactToolOutputTest(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(archive_path.stat().st_mode), 0o600)
         self.assertEqual(stat.S_IMODE(self.cache_dir.stat().st_mode), 0o700)
         self.assertEqual(json.loads(self.run_script("expand", archive_id).stdout), original)
-        focused = self.run_script("expand", archive_id, "--grep", "target", "--context", "1")
+        focus_args = ("expand", archive_id, "--grep", "target", "--context", "1")
+        focused = self.run_script(*focus_args)
         self.assertIn("TARGET value", focused.stdout)
         self.assertLess(len(focused.stdout), 500)
+        overlapping = self.run_script(*focus_args, "--head", "2", "--tail", "2")
+        self.assertEqual(overlapping.stdout, focused.stdout)
         stats = self.run_script("stats").stdout
         self.assertIn("archives: 1", stats)
         self.assertRegex(stats, r"saved: [1-9][0-9,]* chars")

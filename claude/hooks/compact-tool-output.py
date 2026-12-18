@@ -305,7 +305,7 @@ def slice_lines(text: str, head: int, tail: int) -> str:
     if tail:
         if head and len(lines) > head + tail:
             selected.append(f"… {len(lines) - head - tail} lines omitted …")
-        selected.extend(lines[-tail:])
+        selected.extend(lines[max(head, len(lines) - tail):])
     return "\n".join(selected)
 
 
