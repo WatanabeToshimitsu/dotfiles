@@ -11,7 +11,12 @@
   command, `cd <absolute repo path> && claude -n "<project> <task>" --model <model> '/goal ...'`,
   so parallel sessions can be told apart by name; single-quote the prompt and
   escape inner single quotes. Pick the model for the stage's difficulty, `opus`
-  or lower unless the user asks otherwise. The `/goal` carries concrete outcome, evidence, task-specific constraints,
+  or lower unless the user asks otherwise.
+  A worker nobody watches, such as a `claude -p` run, gets a frontier model at
+  `high` effort or above and launches only after the usage check clears it.
+  Its `/goal` stops on any approval request. It also stops on a denial unless
+  the denial names an accepted form of the same action; it may reissue that
+  form once. The `/goal` carries concrete outcome, evidence, task-specific constraints,
   authorized iteration, and when missing input or authority requires user
   action. When the proposing session has a name and a cross-session send tool
   is available, the `/goal` also has the worker send it one line at launch and
