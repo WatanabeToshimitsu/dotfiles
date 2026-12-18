@@ -120,6 +120,4 @@ claude plugin enable typescript-lsp@claude-plugins-official --scope local
 
 ## 定期実行をエージェントに依頼する
 
-定期実行を頼むときは、任せたい作業、触れてよい範囲、時間・回数の上限、判断に迷ったら確認してほしい点を伝えてください。実行方法や検証コマンドはエージェントが調べ、承認用の実行案にまとめます。
-
-実行案は「Loop契約」と呼びます。内容を確認して承認すると、その範囲で定期実行を設定できます。契約が未承認の間は、リポジトリの変更を許可しない構成です。具体的な準備・実行手順は、エージェント向けの[`delivery-workflow`](../claude/skills/delivery-workflow/SKILL.md#scheduled-repository-work)にまとめています。
+定期実行や無人の実行を頼むときは、任せたい作業、触れてよい範囲、時間と費用の上限、判断に迷ったら確認してほしい点を伝えてください。エージェントが起動コマンドと goal の文を用意します。起動はあなたの承認のあとで、結果は対象の issue に残ります。手順は、エージェント向けの[`delivery-workflow`](../claude/skills/delivery-workflow/SKILL.md#scheduled-repository-work)にまとめています。

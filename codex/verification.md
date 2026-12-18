@@ -12,7 +12,6 @@ python3 scripts/codex-sync/generate.py --check
 python3 -B -m unittest discover -s test -p test_codex_sync.py
 python3 scripts/codex-sync/probe.py
 python3 -m unittest discover -s claude/hooks/tests -p 'test_*.py'
-python3 -B -m unittest discover -s test -p test_loop_snapshot.py
 shellcheck -S warning install.sh uninstall.sh symlink-manifest.sh .shell-utils/dotfiles-update .shell-utils/dotfiles-doctor.sh
 actionlint
 pinact run --check
