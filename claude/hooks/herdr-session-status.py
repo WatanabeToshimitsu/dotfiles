@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 import unicodedata
 
 # Keep the original source so any agent can clear the previous session in its pane.
@@ -42,8 +43,9 @@ def report(kind, target, tokens):
     herdr(kind, "report-metadata", target, "--source", SOURCE, *args)
 
 
-def target_pane(panes, inherited, session):
+def target_pane(inherited, session):
     # A shared agent process can inherit the wrong terminal's environment.
+    panes = herdr("pane", "list")["panes"]
     if session:
         matches = [p for p in panes if (p.get("agent_session") or {}).get("value") == session]
         if matches:
@@ -85,11 +87,15 @@ def footer(reply):
     reply = reply.rstrip()
     if reply.endswith("</oai-mem-citation>"):
         reply = reply.rpartition("\n<oai-mem-citation>")[0].rstrip()
-    lines = [line.strip() for line in reply.splitlines()]
     # Some clients append one short closing note after a separately fenced footer.
-    if (len(lines) >= 6 and lines[-6].startswith("```") and lines[-3:-1] == ["```", ""]
-            and len(lines[-1]) <= 160 and not re.search(r"例です|記入例|example", lines[-1], re.I)):
-        lines = lines[:-2]
+    body, _, note = reply.rpartition("\n\n")
+    if body.endswith("\n```") and "\n" not in note and len(note) <= 160:
+        intro, _, block = body.rpartition("\n\n")
+        context = intro.rpartition("\n")[-1] + note
+        if (block.startswith("```") and block.count("\n") == 3
+                and not re.search(r"例|サンプル|example", context, re.I)):
+            reply = body
+    lines = [line.strip() for line in reply.splitlines()]
     if lines and lines[-1].startswith("```"):
         lines.pop()
     goal, task = (GOAL.match(lines[-2]), TASK.match(lines[-1])) if len(lines) > 1 else (None, None)
@@ -158,7 +164,12 @@ def main():
         tokens = footer(data.get("last_assistant_message") or data.get("prompt_response") or "")
     else:
         return
-    pane = target_pane(herdr("pane", "list")["panes"], inherited, data.get("session_id"))
+    session = data.get("session_id")
+    pane = target_pane(inherited, session)
+    if not pane and event == "SessionStart":
+        # Herdr's native SessionStart hook can register the new ID concurrently.
+        time.sleep(0.25)
+        pane = target_pane(inherited, session)
     if not pane:
         return
     if event == "BeforeAgent":

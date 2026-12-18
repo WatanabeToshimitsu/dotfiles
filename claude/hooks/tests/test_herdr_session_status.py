@@ -16,11 +16,15 @@ SETTINGS = Path(__file__).resolve().parents[2] / "settings.json"
 FAKE_HERDR = """#!/usr/bin/env python3
 import json, os, sys
 with open(os.environ["FAKE_HERDR_LOG"], "a") as log:
+    first_call = log.tell() == 0
     log.write(json.dumps(sys.argv[1:], ensure_ascii=False) + "\\n")
 if sys.argv[1:3] == ["workspace", "get"]:
     print(json.dumps({"result": {"workspace": json.loads(os.environ["FAKE_HERDR_WORKSPACE"])}}))
 if sys.argv[1:3] == ["pane", "list"]:
-    print(json.dumps({"result": {"panes": json.loads(os.environ["FAKE_PANES"])}}))
+    panes = json.loads(os.environ["FAKE_PANES"])
+    if os.environ.get("DELAY_REGISTRATION") and not first_call:
+        panes[0]["agent_session"]["value"] = "new"
+    print(json.dumps({"result": {"panes": panes}}))
 if sys.argv[1:3] == ["pane", "report-metadata"] and os.environ.get("FAIL_PANE"):
     sys.exit(1)
 sys.exit(int(os.environ.get("FAKE_HERDR_EXIT", "0")))
@@ -189,6 +193,9 @@ class HerdrSessionStatusTest(unittest.TestCase):
     def test_does_not_report_a_fenced_template(self):
         self.assert_neutral("```\n目的: <name> ─ いま: <next step>\nユーザーのタスク: <task>\n```\n\n例です。")
 
+    def test_does_not_report_an_introduced_example(self):
+        self.assert_neutral("記入例\n\n```\n目的: 調査 ─ いま: 完了\nユーザーのタスク: なし\n```\n\nこの形式で終えてください。")
+
     def test_clears_the_status_when_the_user_sends_a_prompt(self) -> None:
         calls = self.run_hook(hook_event_name="UserPromptSubmit", last_assistant_message=None)
 
@@ -247,6 +254,14 @@ class HerdrSessionStatusTest(unittest.TestCase):
         self.assertFalse(any("w1" in call or "w1:p1" in call for call in calls))
         self.log.unlink()
         self.assertFalse(any(c[1] in ("report-metadata", "rename") for c in self.run_hook(session_id="missing")))
+
+    def test_start_waits_for_concurrent_native_session_registration(self):
+        self.env["FAKE_PANES"] = json.dumps([
+            {"pane_id": "w1:p1", "workspace_id": "w1", "agent_session": {"value": "old"}},
+        ])
+        self.env["DELAY_REGISTRATION"] = "1"
+        calls = self.run_hook(hook_event_name="SessionStart", source="clear", session_id="new")
+        self.assertEqual(self.status(calls, ("workspace", "w1"))["task"], "")
 
     def test_a_new_session_clears_the_status_through_the_hooks_settings_registers(self) -> None:
         hooks = json.loads(SETTINGS.read_text(encoding="utf-8"))["hooks"]
