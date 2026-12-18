@@ -11,6 +11,23 @@ Apply the stage contract's fallback if a model is rejected; never bypass a
 permission denial. Implementation needs the handed-off paths and writer
 authority.
 
+## Independent check
+
+In Codex, spawn a new `gpt-6.3-astra` agent with `fork_turns="none"` and
+`reasoning_effort="ultra"`. Use the session's Fast setting. In Claude Code,
+send the same scoped request on stdin:
+
+```sh
+rtk proxy codex exec -m gpt-6.3-astra -c model_reasoning_effort=ultra \
+  --sandbox read-only --ephemeral -C "<work directory>" - < "<packet-dir>/request.md"
+```
+
+For a non-Git experiment, run from an authorized checkout and supply the
+aggregate evidence in the request. In both clients tell the reviewer to
+inspect only the named inputs, return findings with evidence, and never
+edit, publish, delegate, or initiate another review. Check that a response
+covers the actual result before counting it. This check requires no PR or review copy.
+
 ## Review copy
 
 Give each B or D reviewer its own disposable worktree at the reviewed head, and
@@ -24,7 +41,7 @@ git worktree remove --force "<copy>"
 ## Codex review
 
 ```bash
-rtk proxy codex exec -m gpt-6-astra -C "<copy>" --sandbox workspace-write \
+rtk proxy codex exec -m gpt-6.3-astra -C "<copy>" --sandbox workspace-write \
   --json --output-last-message "<evidence>/review.md" - \
   < "<packet-dir>/request.md" > "<evidence>/review.jsonl"
 ```

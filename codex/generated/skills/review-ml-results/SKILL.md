@@ -40,6 +40,15 @@ meets its stated criteria. Use the checks that could change the answer.
 If the evidence falls short, give the cheapest comparison that could falsify
 the recommendation. Name the missing data and the result that would reverse it.
 
+## Before relying on a result
+
+As experiment lead, automatically run the
+[independent check](../delivery-workflow/SKILL.md#independent-check) before
+reporting a conclusion or starting a dependent costly run, even without a
+code change or repository. Give the reviewer the comparison unit, denominator
+and uncertainty as well as the evidence behind the decision. A reviewer
+using this checklist returns findings directly.
+
 ## Resume and hand off
 
 For a single-file step without dependency tracking, use the
