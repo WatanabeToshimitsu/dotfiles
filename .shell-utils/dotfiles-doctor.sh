@@ -133,8 +133,14 @@ brewfile_formulae() {
 # Claude Code derives this path from the project directory, mapping "/" and "."
 # onto "-".
 agent_memory_dir() {
+  local common root="$DOTFILES_DIR"
+  # Claude shares the main checkout's memory across linked worktrees.
+  if common=$(git -C "$DOTFILES_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) &&
+    [[ "$common" = /*/.git ]]; then
+    root=${common%/.git}
+  fi
   printf '%s/.claude/projects/%s/memory\n' \
-    "$HOME" "$(printf '%s' "$DOTFILES_DIR" | tr './' '--')"
+    "$HOME" "$(printf '%s' "$root" | tr './' '--')"
 }
 
 memory_frontmatter() {

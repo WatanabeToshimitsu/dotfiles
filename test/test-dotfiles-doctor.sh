@@ -277,6 +277,13 @@ check_claude_version > "$TEST_OUTPUT_DIR/version-timeout"
 assert_contains "[UNVERIFIED]" "$TEST_OUTPUT_DIR/version-timeout"
 assert_not_contains "[HEALTHY]" "$TEST_OUTPUT_DIR/version-timeout"
 
+repo="$(cd -P "$TEST_OUTPUT_DIR" && pwd)/dot.files"
+git init -q "$repo"
+git -C "$repo" worktree add -q --orphan "$TEST_OUTPUT_DIR/linked"
+main_memory=$(DOTFILES_DIR="$repo" agent_memory_dir)
+linked_memory=$(DOTFILES_DIR="$TEST_OUTPUT_DIR/linked" agent_memory_dir)
+[ "$linked_memory" = "$main_memory" ] || fail "linked worktree missed the shared memory directory"
+
 MEMORY_FIXTURE="$TEST_OUTPUT_DIR/memory"
 mkdir -p "$MEMORY_FIXTURE"
 
