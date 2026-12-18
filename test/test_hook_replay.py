@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -14,8 +15,9 @@ SCRIPT = ROOT / "scripts" / "hook-replay.py"
 PRIVATE = "echo private-marker-7f3a"
 
 
-def transcript_line(command, **flags):
-    return json.dumps({"type": "assistant", "message": {"content": [
+def transcript_line(command, *, timestamp=None, **flags):
+    timestamp = timestamp or datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    return json.dumps({"type": "assistant", "timestamp": timestamp, "message": {"content": [
         {"type": "text", "text": "running"},
         {"type": "tool_use", "name": "Bash", "input": {"command": command, **flags}},
     ]}})
@@ -55,6 +57,23 @@ class HookReplayTest(unittest.TestCase):
         details = [json.loads(line) for line in (self.root / "details.jsonl").read_text().splitlines()]
         self.assertEqual(sorted(entry["tool_input"]["command"] for entry in details),
                          ["git add -A", "git push --force origin main", "npm run dev"])
+
+    def test_since_counts_only_recent_calls_in_a_resumed_session(self):
+        resumed = self.root / "projects" / "repo" / "resumed.jsonl"
+        blob = json.loads(transcript_line("echo cached"))
+        blob["type"] = "api-request-blob"
+        undated = json.loads(transcript_line("echo undated"))
+        del undated["timestamp"]
+        resumed.write_text("\n".join([
+            transcript_line("git add --all", timestamp="2000-01-01T00:00:00Z"),
+            json.dumps(blob),
+            json.dumps(undated),
+            transcript_line("echo broken", timestamp="invalid"),
+            transcript_line("echo recent"),
+        ]))
+        result = self.replay("--before", str(self.allow_all), "--since", "1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("commands replayed: 5", result.stdout)
 
     def test_the_same_version_on_both_sides_changes_nothing(self):
         result = self.replay("--before", "HEAD", "--after", "HEAD")

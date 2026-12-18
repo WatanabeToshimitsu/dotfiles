@@ -85,9 +85,12 @@ class CompactToolOutputTest(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(archive_path.stat().st_mode), 0o600)
         self.assertEqual(stat.S_IMODE(self.cache_dir.stat().st_mode), 0o700)
         self.assertEqual(json.loads(self.run_script("expand", archive_id).stdout), original)
-        focused = self.run_script("expand", archive_id, "--grep", "target", "--context", "1")
+        focus_args = ("expand", archive_id, "--grep", "target", "--context", "1")
+        focused = self.run_script(*focus_args)
         self.assertIn("TARGET value", focused.stdout)
         self.assertLess(len(focused.stdout), 500)
+        overlapping = self.run_script(*focus_args, "--head", "2", "--tail", "2")
+        self.assertEqual(overlapping.stdout, focused.stdout)
         stats = self.run_script("stats").stdout
         self.assertIn("archives: 1", stats)
         self.assertRegex(stats, r"saved: [1-9][0-9,]* chars")
@@ -208,6 +211,19 @@ class CompactToolOutputTest(unittest.TestCase):
                 self.assertEqual(result.stdout, "")
                 self.assertEqual(result.stderr, "")
                 self.assertFalse(cache.exists())
+
+    def test_stats_and_expiry_ignore_unrelated_json(self) -> None:
+        self.run_hook("Read", read_response(LARGE))
+        archive = next(self.cache_dir.glob("*.json"))
+        other = self.cache_dir / "summary.json"
+        other.write_text("{}")
+        for path in (archive, other):
+            os.utime(path, (1, 1))
+        stats = self.run_script("stats").stdout
+        self.run_hook("Read", read_response(LARGE))
+        self.assertFalse(archive.exists())
+        self.assertTrue(other.exists())
+        self.assertIn("archives: 1", stats)
 
     def test_malformed_input_fails_open_without_retaining_payload(self) -> None:
         secret = "credential-do-not-log"

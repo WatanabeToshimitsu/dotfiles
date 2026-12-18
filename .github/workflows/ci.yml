@@ -27,7 +27,7 @@ jobs:
         with:
           persist-credentials: false
       - name: shellcheck
-        run: shellcheck -S warning .shell-utils/dotfiles-update uninstall.sh install.sh test/test-install.sh test/test-dotfiles-doctor.sh test/test-dotfiles-secrets.sh test/test-external-dependencies.sh test/test-notification.sh test/test-claude-sandbox.sh test/test-claude-hooks.sh test/test-launchd.sh test/test-secret-scan.sh test/test-worktree-gc.sh test/test-ticket-browser.sh test/test-readme-size.sh claude/hooks/*.sh .shell-utils/*.sh .shell-utils/claude-sandbox .shell-utils/worktree-gc .shell-utils/ticket-browser .shell-utils/agent-browser
+        run: shellcheck -S warning .shell-utils/dotfiles-update uninstall.sh install.sh test/test-install.sh test/test-dotfiles-doctor.sh test/test-dotfiles-secrets.sh test/test-external-dependencies.sh test/test-notification.sh test/test-claude-hooks.sh test/test-launchd.sh test/test-secret-scan.sh test/test-worktree-gc.sh test/test-ticket-browser.sh test/test-readme-size.sh claude/hooks/*.sh .shell-utils/*.sh .shell-utils/worktree-gc .shell-utils/ticket-browser .shell-utils/agent-browser
       - name: Test 1Password secret rendering
         run: bash test/test-dotfiles-secrets.sh
       - name: Test dotfiles doctor
@@ -50,16 +50,12 @@ jobs:
         run: zsh -f test/test-chpwd-tty-guard.zsh
       - name: Test shell procedures in bash and zsh
         run: python3 -B -m unittest discover -s test -p 'test_shell_procedures.py'
-      - name: Test Claude sandbox canary
-        run: bash test/test-claude-sandbox.sh
       - name: Test ticket browser launcher
         run: bash test/test-ticket-browser.sh
       - name: Test launchd agent
         run: bash test/test-launchd.sh
       - name: Test tool-output compaction
         run: python3 -m unittest discover -s claude/hooks/tests -p 'test_*.py'
-      - name: Test read-only Loop snapshot
-        run: python3 -B -m unittest discover -s test -p 'test_loop_snapshot.py'
       - name: Test evidence video trimming
         run: python3 -B -m unittest discover -s test -p 'test_trim_idle.py'
       - name: Test ML experiment resume
@@ -74,8 +70,57 @@ jobs:
         run: python3 -B -m unittest discover -s test -p 'test_instruction_eval.py'
       - name: Test hook replay
         run: python3 -B -m unittest discover -s test -p 'test_hook_replay.py'
+      - name: Test the test-weakening check
+        run: python3 -B -m unittest discover -s test -p 'test_test_weakening.py'
       - name: Test worktree garbage collection
         run: bash test/test-worktree-gc.sh
+
+  test-weakening:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    # Two runs on one PR could both find no comment and both post one.
+    concurrency:
+      group: test-weakening-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Warn about removed tests, assertions, and added skips
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          python3 scripts/test-weakening.py "origin/$BASE_REF" HEAD --github
+          python3 scripts/test-weakening.py "origin/$BASE_REF" HEAD > "$RUNNER_TEMP/findings.txt"
+      - name: Keep one pull request comment with the findings
+        # A fork's token is read-only, so the comment fails there; the warnings above still show.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          marker='<!-- test-weakening -->'
+          body="$RUNNER_TEMP/comment.md"
+          if [ -s "$RUNNER_TEMP/findings.txt" ]; then
+            { echo "$marker"; echo 'テストを弱めた可能性のある変更があります。意図したものか確かめてください。'; echo
+              echo '~~~text'; cat "$RUNNER_TEMP/findings.txt"; echo '~~~'; } > "$body"
+          else
+            { echo "$marker"; echo '最新の push では、テストを弱める変更は見つかりませんでした。'; } > "$body"
+          fi
+          # A failed listing stops the step here instead of posting a second comment.
+          ids=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" --paginate \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id")
+          id=${ids%%$'\n'*}
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F "body=@$body" > /dev/null
+          elif [ -s "$RUNNER_TEMP/findings.txt" ]; then
+            gh pr comment "$PR_NUMBER" --repo "$REPO" --body-file "$body"
+          fi
 
   secret-scan:
     runs-on: ubuntu-latest
@@ -140,7 +185,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import json
-          for path in ["codex/skill-adaptations.json", "codex/generated/manifest.json", "claude/settings.json", "claude/sandbox-canary.json", "claude/claude-powerline.json", "renovate.json"]:
+          for path in ["codex/skill-adaptations.json", "codex/generated/manifest.json", "claude/settings.json", "claude/claude-powerline.json", "renovate.json"]:
               with open(path) as f:
                   json.load(f)
               print("OK", path)
@@ -172,8 +217,6 @@ jobs:
         run: zsh -f test/test-chpwd-tty-guard.zsh
       - name: Test shell procedures in bash and zsh
         run: python3 -B -m unittest discover -s test -p 'test_shell_procedures.py'
-      - name: Test read-only Loop snapshot
-        run: python3 -B -m unittest discover -s test -p 'test_loop_snapshot.py'
       - name: Test evidence video trimming
         run: python3 -B -m unittest discover -s test -p 'test_trim_idle.py'
       - name: Test ML experiment resume

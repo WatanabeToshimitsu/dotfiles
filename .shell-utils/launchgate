@@ -430,8 +430,17 @@ def real_browser():
     shim = Path(__file__).resolve().with_name("agent-browser")
     for directory in os.environ.get("PATH", "").split(os.pathsep):
         candidate = Path(directory) / "agent-browser"
-        if os.access(candidate, os.X_OK) and candidate.resolve() != shim:
-            return str(candidate)
+        if not os.access(candidate, os.X_OK) or not candidate.is_file():
+            continue
+        target = candidate.resolve()
+        if target == shim:
+            continue
+        # Other checkouts, including older ones with memgate, can call back into this shim.
+        if target.parent.name == ".shell-utils" and any(
+            os.access(target.with_name(gate), os.X_OK) for gate in ("launchgate", "memgate")
+        ):
+            continue
+        return str(candidate)
     sys.exit("launchgate: agent-browser not found on PATH")
 
 

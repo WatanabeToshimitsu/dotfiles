@@ -129,12 +129,6 @@ setup_gitconfig() {
 setup_symlinks() {
   local dotfiles_dir="${1:-$DOTFILES_DIR}"
 
-  if [ -f "$HOME/.codex/dotfiles-sync/state.json" ]; then
-    local python
-    python=$(codex_sync_python) || return 1
-    "$python" "$dotfiles_dir/$MANIFEST_CODEX_SYNC_INSTALLER" apply --root "$dotfiles_dir" || return 1
-  fi
-
   echo "----------------------------------------------"
   echo "Setting up symlinks..."
   echo "----------------------------------------------"
@@ -426,6 +420,9 @@ setup_cli_tools() {
     done
   fi
 
+  # A first Volta install can create npx before the shell has loaded its PATH.
+  PATH="$PATH:${VOLTA_HOME:-$HOME/.volta}/bin" setup_agent_skills
+
   if command -v uv > /dev/null 2>&1; then
     if command -v headroom > /dev/null 2>&1 \
       && headroom --version 2>/dev/null | grep -q 'version 0\.36\.5$'; then
@@ -496,6 +493,29 @@ setup_headroom() {
     || echo "  failed: Headroom persistent Claude deployment"
 }
 
+run_codex_sync() {
+  local python
+  python=$(codex_sync_python) || return $?
+  "$python" "$DOTFILES_DIR/$MANIFEST_CODEX_SYNC_INSTALLER" "$@" --root "$DOTFILES_DIR"
+}
+
+setup_profile() {
+  local mode=skip
+  # Check before replacing links or letting Herdr rewrite the native hook file.
+  if [ -f "$HOME/.codex/dotfiles-sync/state.json" ] ||
+    { [ "$1" = full ] && { command -v herdr >/dev/null || command -v codex >/dev/null; }; }; then
+    mode=$(run_codex_sync preflight) || return 1
+  fi
+  setup_symlinks "$DOTFILES_DIR" || return 1
+  if [ "$1" = full ]; then
+    CODEX_HOME="$HOME/.codex" setup_herdr "$mode" || return 1
+  fi
+  # Herdr adds its own SessionStart group. Append ours afterward.
+  if [ "$mode" != skip ]; then
+    run_codex_sync apply || return 1
+  fi
+}
+
 setup_herdr() {
   if ! command -v herdr > /dev/null 2>&1; then
     echo "  skipped herdr setup (herdr not found)"
@@ -508,6 +528,10 @@ setup_herdr() {
 
   local integration
   for integration in claude codex; do
+    if [ "$integration" = codex ] && [ "$1" != enabled ]; then
+      echo "  skipped Codex integration (hooks disabled)"
+      continue
+    fi
     if herdr integration status 2>/dev/null | grep -q "^${integration}: not installed"; then
       herdr integration install "$integration" || echo "  failed: integration $integration"
     else
@@ -618,11 +642,9 @@ setup_macos() {
   echo "----------------------------------------------"
   brew bundle --file="$DOTFILES_DIR/Brewfile"
 
-  setup_symlinks "$DOTFILES_DIR" || return 1
+  setup_profile full || return 1
   bootstrap_neovim
   setup_vscode
-  setup_agent_skills
-  setup_herdr
   setup_cli_tools
   setup_headroom
   setup_launchd
@@ -691,9 +713,7 @@ setup_linux() {
     installApps yum
   fi
 
-  setup_symlinks "$DOTFILES_DIR" || return 1
-  setup_agent_skills
-  setup_herdr
+  setup_profile full || return 1
   setup_cli_tools
   setup_headroom
 
@@ -717,13 +737,12 @@ fi
 
 if [ "${1:-}" = "--codex-only" ]; then
   shift
-  python=$(codex_sync_python) || exit $?
-  "$python" "$DOTFILES_DIR/$MANIFEST_CODEX_SYNC_INSTALLER" apply --root "$DOTFILES_DIR" "$@"
+  run_codex_sync apply "$@"
   exit $?
 fi
 
 if [ "${1:-}" = "--symlinks-only" ]; then
-  setup_symlinks "$DOTFILES_DIR" || exit $?
+  setup_profile links || exit $?
   echo ""
   echo "=========================================="
   echo "Symlink setup complete!"

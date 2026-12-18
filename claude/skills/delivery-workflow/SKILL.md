@@ -28,7 +28,7 @@ still run.
    independent code reviews, with the scope and timing below.
 6. Self-review the complete final diff for scope and accidental changes.
    As lead, automatically run the [independent check](#independent-check)
-   after verification, before delivery or the final answer, even without a PR.
+   after local checks and before delivery, even without a PR.
    Keep related out-of-scope work as proposals instead of implementing it.
    Do not add intermediate variables, conversions, or test cases beyond what
    the requested behavior requires.
@@ -124,50 +124,61 @@ When the user asks to fix a recurring harness friction on evidence, follow
 | C: implementation | Artifact, and the commands run with their output |
 | D: implementation review | Findings |
 
-Run B for consequential designs or competing options. Resolve blockers
-before dependent work.
-
-D is an additional review of the pushed PR for hooks, permission and auto
-mode rules, sandbox settings and launchers, and code that publishes or
-handles secrets. Include run evidence in the PR and keep it a Draft until
-D ends. A pre-delivery check cannot replace D.
+Run B when designs compete and resolve blockers before implementation.
+D is an additional review of the pushed PR for changes to `claude/hooks/`,
+permission and auto mode rules in `settings.json`, sandbox settings and
+launchers, and code that publishes or handles secrets. Include the run
+evidence and keep the PR a Draft until D ends. Otherwise report D as
+`not run`. Neither B nor D replaces the independent check.
 
 ### Independent check
 
-The lead dispatches a fresh, read-only, non-author `gpt-6.3-astra` reviewer
-at each verified implementation or experiment result. Do this without waiting
-for a review request. Reviewers and delegated workers return their findings
-to the lead without starting another review. Skip progress updates and
-unchanged results. Combine code and results for the same decision in one check.
+Before handing off an implementation or relying on an experiment, the lead
+automatically [dispatches](references/invocation.md#independent-check) fresh
+non-authors. Only the lead dispatches. Reviewers and verifiers return
+evidence without editing the candidate or delegating. Check once per result, not per edit.
 
-- Use the [review route](references/invocation.md#independent-check). Provide
-  the request, acceptance criteria, actual checks and the exact artifacts.
-  For code, identify the base and scoped diff, including uncommitted and
-  new files. Ask for a counterexample through the real caller. For experiments,
-  supply the claim, method, inputs, exclusions and aggregate counts. Ask for
-  an independent calculation and the strongest alternative explanation.
-  Share only authorized evidence, never secrets, personal data or raw logs.
-- Wait for findings. Verify them before acting, fix confirmed problems within
-  scope, and rerun affected checks. Report the actual reviewer and any gaps.
-  If no reviewer can run, report `not run` and why. Stop before delivery
-  or relying on the result. Do not report a pass.
+Give both roles the request with agreed changes, constraints, acceptance
+criteria and exact candidate (commit or snapshot including new and uncommitted
+files). Preserve access to the relevant sources. Withhold the conversation,
+author's verdict and previous reviews until each records its own observations.
+Share only authorized inputs, never secrets, personal data or raw logs.
 
-For each check, including B and D, repeat only after a change invalidates
-its verdict. Track the scope, evidence and count across handoffs. Stop with
-unresolved blockers after three re-reviews (four rounds total) or sooner
-if a blocker repeats without progress. Report what still needs a decision.
+- **Verifier:** Give the starting state, environment, public entry point and
+  permitted effects. Independently run the final user journey through the
+  real UI, CLI or API. Check the observable result and a relevant failure
+  path. For a fix, reproduce the failure on the old version where available.
+  For experiments, independently recompute from the eligible source records
+  and check exclusions and denominators. Exercise agent instructions with a
+  real task. For prose alone, follow the steps or inspect the rendered artifact.
+- **Reviewer:** Give the base, full scoped diff and relevant callers, or the
+  experimental design, method and inputs. Follow `code-review` for code.
+  Test a counterexample or alternative explanation. Compare with the
+  author's evidence after forming an independent assessment.
+
+Use separate workers for risky or multi-component changes. For one narrow
+change, one non-author can do both, recording the end-to-end result before
+reading the diff or the proposed conclusion.
+
+The lead matches each run to the final artifact and records who ran what,
+expected versus observed results and gaps. A clean review, unit tests, a mock or old evidence cannot
+replace the final run. On failure, missing evidence, a version mismatch or an
+unavailable role or environment, report the blocker and withhold completion,
+Ready status and dependent decisions. Never bypass a denial.
+
+Verify findings. The implementer fixes confirmed defects and reruns affected
+tests. Repeat invalidated checks, including independent end-to-end execution
+on the corrected candidate. Carry evidence and counts across handoffs. Stop
+with unresolved findings after two rechecks per role (including B and D),
+earlier for a tighter limit or no progress. Report what remains blocked.
 
 ### Reviewers
 
-Reviewers never helped author the artifact. For B and D prefer a frontier
-model from the other family. Otherwise use a same-family non-author frontier
-model and say so. Give them the acceptance criteria, evidence and range.
-B and D reviewers may run tests in a disposable copy at the reviewed head.
-Only a finding a run shows blocks. Ask the rest as one-line questions.
-
-On unavailability or timeout, use the next authorized non-author frontier
-reviewer. Never work around a denial. With none left, report the review as
-`not run`.
+For B and D prefer an other-family frontier reviewer, otherwise a same-family
+non-author frontier model and say so. Supply criteria, evidence and range.
+Only findings demonstrated by a run block as defects. Ask about the rest.
+On unavailability or timeout try the next authorized non-author frontier
+model. With none left, report `not run`.
 
 ### Records and handoff
 

@@ -45,9 +45,10 @@ the recommendation. Name the missing data and the result that would reverse it.
 As experiment lead, automatically run the
 [independent check](../delivery-workflow/SKILL.md#independent-check) before
 reporting a conclusion or starting a dependent costly run, even without a
-code change or repository. Give the reviewer the comparison unit, denominator
-and uncertainty as well as the evidence behind the decision. A reviewer
-using this checklist returns findings directly.
+code change or repository. Give the verifier the input revision, inclusion
+rules, comparison unit, metric and decision threshold. Recompute from
+authorized inputs before seeing the proposed result. A cache hit or matching
+summary alone is insufficient. Limit the claim to the stages actually verified.
 
 ## Resume and hand off
 

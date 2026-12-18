@@ -170,9 +170,15 @@ def prepare_cache(root: Path) -> None:
     os.chmod(root, 0o700)
 
 
+def archive_paths(root: Path) -> Iterator[Path]:
+    for path in root.glob("*.json"):
+        if ARCHIVE_ID.fullmatch(path.stem):
+            yield path
+
+
 def clean_expired_archives(root: Path, retention_days: int) -> None:
     cutoff = time.time() - retention_days * 86_400
-    for path in root.glob("*.json"):
+    for path in archive_paths(root):
         try:
             if path.is_file() and not path.is_symlink() and path.stat().st_mtime < cutoff:
                 path.unlink()
@@ -299,7 +305,7 @@ def slice_lines(text: str, head: int, tail: int) -> str:
     if tail:
         if head and len(lines) > head + tail:
             selected.append(f"… {len(lines) - head - tail} lines omitted …")
-        selected.extend(lines[-tail:])
+        selected.extend(lines[max(head, len(lines) - tail):])
     return "\n".join(selected)
 
 
@@ -327,7 +333,7 @@ def show_stats() -> int:
     root = cache_dir()
     count = original = compacted = 0
     if root.exists():
-        for path in root.glob("*.json"):
+        for path in archive_paths(root):
             if path.is_symlink():
                 continue
             try:

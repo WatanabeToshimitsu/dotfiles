@@ -6,7 +6,6 @@ import unittest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SETTINGS = REPO_ROOT / "claude" / "settings.json"
-CANARY = REPO_ROOT / "claude" / "sandbox-canary.json"
 VALIDATE_BASH = REPO_ROOT / "claude" / "hooks" / "validate-bash.sh"
 DENY_CHECK = REPO_ROOT / "claude" / "hooks" / "deny-check.sh"
 
@@ -15,47 +14,8 @@ class SecurityPolicyTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.settings = json.loads(SETTINGS.read_text())
-        cls.canary = json.loads(CANARY.read_text())
 
-    def test_canary_keeps_only_the_macOS_trial_boundary(self) -> None:
-        sandbox = self.canary["sandbox"]
-        self.assertEqual(
-            set(sandbox),
-            {
-                "enabled",
-                "failIfUnavailable",
-                "excludedCommands",
-                "network",
-                "credentials",
-            },
-        )
-        self.assertTrue(sandbox["enabled"])
-        self.assertFalse(sandbox["failIfUnavailable"])
-        self.assertEqual(
-            sandbox["excludedCommands"], ["docker *", "docker-compose *", "gh *"]
-        )
-        self.assertEqual(sandbox["network"], {"allowLocalBinding": True})
-
-        credential_files = {
-            entry["path"]
-            for entry in sandbox["credentials"]["files"]
-            if entry["mode"] == "deny"
-        }
-        credential_env_vars = {
-            entry["name"]
-            for entry in sandbox["credentials"]["envVars"]
-            if entry["mode"] == "deny"
-        }
-        self.assertTrue(
-            {"~/.ssh", "~/.config/gh/hosts.yml", "~/.claude/.credentials.json"}
-            <= credential_files
-        )
-        self.assertTrue(
-            {"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GH_TOKEN"}
-            <= credential_env_vars
-        )
-
-    def test_default_settings_do_not_enable_sandbox_during_canary(self) -> None:
+    def test_default_settings_leave_sandbox_to_each_project(self) -> None:
         self.assertNotIn("sandbox", self.settings)
 
     def test_named_agents_run_as_subagents_not_lingering_teammates(self) -> None:
@@ -73,9 +33,6 @@ class SecurityPolicyTest(unittest.TestCase):
         self.assertEqual(permissions["disableBypassPermissionsMode"], "disable")
         self.assertTrue(self.settings["skipAutoPermissionPrompt"])
         self.assertNotIn("skipDangerousModePermissionPrompt", self.settings)
-        self.assertEqual(
-            self.canary["permissions"]["disableBypassPermissionsMode"], "disable"
-        )
 
     def test_standard_permissions_own_allow_ask_and_deny_decisions(self) -> None:
         permissions = self.settings["permissions"]
@@ -137,6 +94,19 @@ class SecurityPolicyTest(unittest.TestCase):
             "Bash(git clean -f*)",
         ):
             self.assertIn(rule, deny_rules)
+        for prefix in ("", "rtk ", "rtk proxy "):
+            for form in ("-d *", "* -d *", "* -d"):
+                self.assertIn(f"Bash({prefix}git push {form})", deny_rules)
+
+    def test_auto_mode_keeps_defaults_and_hard_denies_remote_destruction(self) -> None:
+        auto_mode = self.settings["autoMode"]
+        for section in ("allow", "environment", "hard_deny"):
+            self.assertIn("$defaults", auto_mode[section])
+        rules = {rule.split(":", 1)[0]: rule for rule in auto_mode["hard_deny"] if rule != "$defaults"}
+        for term in ("--force", "-uf", "--mirror", "--prune", "--delete", ":branch", "eval", "git/refs", "deleteRef"):
+            self.assertIn(term, rules.get("Remote Git History Destruction", ""))
+        for term in ("repository", "archiving", "release"):
+            self.assertIn(term, rules.get("Remote Repository Destruction", ""))
 
     def test_incomplete_deny_parser_is_not_wired(self) -> None:
         self.assertFalse(DENY_CHECK.exists())

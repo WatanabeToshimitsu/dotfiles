@@ -172,6 +172,28 @@ References: [instruction discovery](https://learn.chatgpt.com/docs/agent-configu
 [native hook trust](https://learn.chatgpt.com/docs/hooks),
 [app-server discovery](https://learn.chatgpt.com/docs/app-server).
 
+## Herdr Spaces status for Codex CLI
+
+Run `bash install.sh` from a fresh main clone. When Herdr or Codex is available,
+the full installer sets up shared instructions and skills on the first run.
+It links `~/.claude/hooks/herdr-session-status.py` and runs Herdr's own
+integration before Codex sync. On a previously linked installation, run
+`bash install.sh --codex-only` after updating main.
+
+Sync appends missing groups from [herdr-hooks.json](herdr-hooks.json) to
+`~/.codex/hooks.json` when the script is linked to this checkout. It preserves
+existing hooks and records only its own additions for uninstall. Resolve a
+symlink, invalid JSON or conflicting Herdr command before retrying. Backups
+may include private hook commands. Keep them local.
+
+An explicit `[features] hooks = false` skips Codex hook setup. On each
+machine, inspect the linked script and review SessionStart,
+UserPromptSubmit and Stop in Codex `/hooks`. Trust them there and start a new
+session in Herdr. Also review Herdr's own SessionStart command if it is new.
+The installer never grants trust. The first two events
+clear stale status. Stop reads the final status lines and names a single-pane
+workspace, preserving custom names. Herdr's own integration tracks agent state.
+
 ## Permission parity with Claude Code
 
 Exec rules are the exception to native approval rules.

@@ -22,11 +22,12 @@ rtk proxy codex exec -m gpt-6.3-astra -c model_reasoning_effort=ultra \
   --sandbox read-only --ephemeral -C "<work directory>" - < "<packet-dir>/request.md"
 ```
 
-For a non-Git experiment, run from an authorized checkout and supply the
-aggregate evidence in the request. In both clients tell the reviewer to
-inspect only the named inputs, return findings with evidence, and never
-edit, publish, delegate, or initiate another review. Check that a response
-covers the actual result before counting it. This check requires no PR or review copy.
+Pass the role-specific request from the [stage contract](../SKILL.md#independent-check).
+Require the actual command or steps, candidate identifier, expected and
+observed output, and blockers. For non-Git experiments, run from an
+authorized checkout with access to the permitted inputs. Use an isolated
+copy and scratch data when execution needs writes, within existing permissions.
+Never grant a reviewer implementation or publication authority.
 
 ## Review copy
 

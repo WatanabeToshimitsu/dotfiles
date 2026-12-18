@@ -3,6 +3,7 @@ import importlib.util
 import io
 import json
 import os
+import shutil
 import socket
 import subprocess
 import tempfile
@@ -394,13 +395,21 @@ class LaunchgateTests(unittest.TestCase):
                 self.assertEqual(ran.exception.args[0], args)
                 self.assertEqual(calls, [expected] if expected else [])
 
-    def test_real_browser_skips_the_shim(self):
+    def test_real_browser_skips_shims_from_other_checkouts(self):
+        other = self.root / "other/.shell-utils"
+        other.mkdir(parents=True)
+        for name in ("agent-browser", "launchgate"):
+            shutil.copy(SCRIPT.parent / name, other)
         fake = self.root / "bin/agent-browser"
         fake.parent.mkdir()
         fake.write_text("#!/bin/sh\n")
         fake.chmod(0o755)
-        with patch.dict(os.environ, {"PATH": f"{SCRIPT.parent}{os.pathsep}{fake.parent}"}):
+        shims = f"{SCRIPT.parent}{os.pathsep}{other}"
+        with patch.dict(os.environ, {"PATH": f"{shims}{os.pathsep}{fake.parent}"}):
             self.assertEqual(launchgate.real_browser(), str(fake))
+        with patch.dict(os.environ, {"PATH": shims}):
+            with self.assertRaisesRegex(SystemExit, "not found on PATH"):
+                launchgate.real_browser()
 
     def claim(self, port, wait=0):
         stderr = io.StringIO()
