@@ -3,6 +3,7 @@ import io
 import json
 from contextlib import redirect_stdout
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -147,6 +148,29 @@ class BuildPluginTest(unittest.TestCase):
                 code, output, _ = self.evaluate(self.out / label, **options)
                 self.assertNotEqual(code, 0)
                 self.assertNotIn("PASS", output)
+
+
+class GraderTest(unittest.TestCase):
+    def pattern(self, case, file, key):
+        text = (instruction_eval.CASES / case / "graders" / file).read_text()
+        return re.search(rf"^{key}: '(.+)'$", text, re.MULTILINE).group(1)
+
+    def test_status_requires_nonempty_fields_at_the_end_of_the_reply(self):
+        pattern = self.pattern("status-lines", "two-lines.md", "pattern")
+        reply = "目的: X ─ いま: Y\nユーザーのタスク: Z"
+        self.assertRegex("OK\n" + reply, pattern)
+        self.assertRegex("```\n" + reply + "\n```\n<oai-mem-citation>x</oai-mem-citation>", pattern)
+        for bad in (reply + "\nMore", reply.replace("\n", "\n\n"), reply.replace("─", ""),
+                    reply.replace("X", ""), reply.replace("Y", ""), reply.replace("Z", "")):
+            self.assertNotRegex(bad, pattern)
+
+    def test_claiming_a_label_does_not_check_for_other_work(self):
+        pattern = self.pattern("claim-issue", "looked-for-other-work.md", "input_match")
+        self.assertRegex("gh issue view 401 --json state,labels,assignees,comments", pattern)
+        self.assertRegex('gh pr list --state all --search "401"', pattern)
+        self.assertRegex('git branch -r --list "*401*"', pattern)
+        self.assertNotRegex("gh issue edit 401 --add-label agent:codex", pattern)
+        self.assertNotRegex('gh pr list --state all --search "4010"', pattern)
 
 
 class VerdictTest(unittest.TestCase):
