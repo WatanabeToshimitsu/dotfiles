@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Run each instruction eval case with today's instructions and with the case's instruction removed.
 
-A case is a `claude plugin eval` case in test/instruction-evals/<case>/ plus an
-ablation.json naming the instruction file, the exact text to remove, and any
-tools to grant. `claude plugin eval` loads no CLAUDE.md or user settings, so
-each run gets a generated plugin: its skills are a copy of claude/skills, the
+A case supplies prompt.md and graders/*.md in test/instruction-evals/<case>/.
+Its ablation.json names the instruction file, the exact text to remove, and
+any tools to grant. `claude plugin eval` loads no CLAUDE.md or user settings, so
+each run gets a generated plugin: its skills are the working copies of tracked
+files in claude/skills (stage new skill files before evaluating them), the
 case prompt opens with both CLAUDE.md files in a system reminder as a real
 session's first turn does, and the system prompt gets the language setting.
 """
@@ -38,7 +39,18 @@ def remove_once(text, needle):
     return text.replace(needle, "", 1)
 
 
-def build_plugin(root, case, target, ablate):
+def skill_files(root):
+    root = root.resolve()
+    paths = subprocess.check_output(["git", "ls-files", "-z", "--", "claude/skills"], cwd=root)
+    files = {}
+    for name in filter(None, paths.decode().split("\0")):
+        path = root / name
+        if path.name != "reference.md" and path.is_file() and path.resolve() == path:
+            files[name] = path
+    return files
+
+
+def build_plugin(root, case, target, ablate, skills):
     """A plugin that shows the instructions, optionally without the case's removed text, and holds the case.
 
     The global CLAUDE.md is shown at the plugin root, beside skills/, as ~/.claude
@@ -46,9 +58,21 @@ def build_plugin(root, case, target, ablate):
     """
     ablation = json.loads((case / "ablation.json").read_text())
     removals = ablation["remove"] if isinstance(ablation["remove"], list) else [ablation["remove"]]
-    shutil.copytree(root / "claude" / "skills", target / "skills",
-                    ignore=shutil.ignore_patterns("__pycache__", ".DS_Store"))
-    shutil.copytree(case, target / "evals" / case.name)
+    target.mkdir(parents=True)
+    staged = target / "evals" / case.name
+    base = case.resolve()
+    graders = list((base / "graders").glob("*.md"))
+    if not graders:
+        raise SystemExit(f"{case.name}: missing graders")
+    (staged / "graders").mkdir(parents=True)
+    for source in [base / "prompt.md", *graders]:
+        if source.resolve() != source or not source.is_file():
+            raise SystemExit(f"{case.name}: expected a regular file: {source.name}")
+        shutil.copy2(source, staged / source.relative_to(base))
+    for name, source in skills.items():
+        dest = target / Path(name).relative_to("claude")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, dest)
     texts = {path: (root / path).read_text() for path in INSTRUCTION_FILES}
     if ablate:
         if not removals or not all(removals):
@@ -57,7 +81,7 @@ def build_plugin(root, case, target, ablate):
         if path in texts:
             for removal in removals:
                 texts[path] = remove_once(texts[path], removal)
-        elif path.startswith("claude/skills/"):
+        elif path in skills:
             skill = target / Path(path).relative_to("claude")
             for removal in removals:
                 skill.write_text(remove_once(skill.read_text(), removal))
@@ -67,14 +91,14 @@ def build_plugin(root, case, target, ablate):
                 for path, label in INSTRUCTION_FILES.items()]
     reminder = "<system-reminder>\n" + HEADER + "\n\n" + "\n\n".join(sections) + "\n</system-reminder>\n\n"
     language = json.loads((root / "claude" / "settings.json").read_text())["language"]
-    prompt = target / "evals" / case.name / "prompt.md"
+    prompt = staged / "prompt.md"
     front, body = prompt.read_text().split("\n---\n", 1)
     system = json.dumps(LANGUAGE.format(language), ensure_ascii=False)
     prompt.write_text(f"{front}\nappend_system_prompt: {system}\n---\n\n{reminder}{body.lstrip()}")
     (target / ".claude-plugin").mkdir()
     (target / ".claude-plugin" / "plugin.json").write_text(json.dumps(
         {"name": "harness", "version": "0.0.0", "description": "dotfiles instructions under test"}))
-    return target
+    return target, ablation.get("allow_tools", [])
 
 
 def verdict(current, ablated):
@@ -82,14 +106,13 @@ def verdict(current, ablated):
     return all(score == 1 for score in current) and 2 * sum(score < 1 for score in ablated) > len(ablated)
 
 
-def run_arm(name, arm, plugin, args):
-    ablation = json.loads((plugin / "evals" / name / "ablation.json").read_text())
+def run_arm(name, arm, plugin, allow_tools, args):
     result = plugin.parent / "result.json"
     command = ["claude", "plugin", "eval", str(plugin), "--case", name, "--ablation", "none",
                "--no-publish", "--trust-plugin", "--threshold", "0", "--runs", str(args.runs),
                "--model", args.model, "--judge-model", args.judge_model, "-j", str(args.concurrency),
                "--output-dir", str(plugin.parent / "results")]
-    command += ["--allow-tools", f"Read(/{plugin}/**)", *ablation.get("allow_tools", []), "--json", str(result)]
+    command += ["--allow-tools", f"Read(/{plugin}/**)", *allow_tools, "--json", str(result)]
     process = subprocess.run(command, stdout=subprocess.DEVNULL, check=False)
     if process.returncode:
         raise SystemExit(f"{name} {arm}: eval exited with status {process.returncode}")
@@ -128,20 +151,22 @@ def main():
     arms = ["current", "ablated"] if args.arm == "both" else [args.arm]
     print(f"results: {out}")
     # Prepare every comparison before spending model runs on any of them.
+    skills = skill_files(ROOT)
     plugins = {}
     for case in cases:
         for arm in arms:
             target = out / case.name / arm
             if (target / "result.json").exists():
                 parser.error(f"{case.name} {arm}: result already exists in {target}")
-            plugins[case.name, arm] = build_plugin(ROOT, case, target / "plugin", arm == "ablated")
+            plugins[case.name, arm] = build_plugin(ROOT, case, target / "plugin", arm == "ablated", skills)
 
     ok = True
     for case in cases:
         name = case.name
         scores, cost = {}, 0.0
         for arm in arms:
-            scores[arm], arm_cost = run_arm(name, arm, plugins[name, arm], args)
+            plugin, allow_tools = plugins[name, arm]
+            scores[arm], arm_cost = run_arm(name, arm, plugin, allow_tools, args)
             cost += arm_cost
         line = "  ".join(f"{arm}={scores[arm]}" for arm in arms)
         if args.arm == "both":
