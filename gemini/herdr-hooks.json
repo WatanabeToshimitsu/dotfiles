@@ -1,0 +1,43 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "name": "herdr-sessionstart",
+            "type": "command",
+            "command": "python3 -I -X utf8 \"$HOME/.claude/hooks/herdr-session-status.py\"",
+            "timeout": 10000
+          }
+        ]
+      }
+    ],
+    "BeforeAgent": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "name": "herdr-beforeagent",
+            "type": "command",
+            "command": "python3 -I -X utf8 \"$HOME/.claude/hooks/herdr-session-status.py\"",
+            "timeout": 10000
+          }
+        ]
+      }
+    ],
+    "AfterAgent": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "name": "herdr-afteragent",
+            "type": "command",
+            "command": "python3 -I -X utf8 \"$HOME/.claude/hooks/herdr-session-status.py\"",
+            "timeout": 10000
+          }
+        ]
+      }
+    ]
+  }
+}

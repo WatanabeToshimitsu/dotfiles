@@ -43,7 +43,8 @@ sidebar_width = 32
 sidebar_min_width = 32
 sidebar_max_width = 32
 
-# $project, $task*, $now and $done come from claude/hooks/herdr-session-status.py; a row with no
+# $goal preserves the current goal when a manual or shared name cannot be changed.
+# These tokens come from claude/hooks/herdr-session-status.py; a row with no
 # value disappears. $project, the repository or directory name, stands in for the branch.
 # $task*, what the user must do, is tokyo-night-day's orange: yellow is unreadable on white.
 # $done marks a complete goal in tokyo-night-day's green. The name stays uncolored: rules only
@@ -52,6 +53,7 @@ sidebar_max_width = 32
 [ui.sidebar.spaces]
 rows = [
   ["state_icon", { token = "$done", fg = "#587539", bold = true }, "workspace"],
+  [{ token = "$goal", bold = true }],
   [{ token = "$project", dim = true }, "git_status"],
   [{ token = "$task", fg = "#b15c00", bold = true }],
   [{ token = "$task2", fg = "#b15c00", bold = true }],

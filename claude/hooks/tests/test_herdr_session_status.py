@@ -12,13 +12,17 @@ import unittest
 SCRIPT = Path(__file__).resolve().parents[1] / "herdr-session-status.py"
 SETTINGS = Path(__file__).resolve().parents[2] / "settings.json"
 
-# Stands in for herdr: logs each argv, answers `workspace get` from a fixture, fails on request.
+# Only the CLI boundary is fake. The actual hook runs with a private home.
 FAKE_HERDR = """#!/usr/bin/env python3
 import json, os, sys
 with open(os.environ["FAKE_HERDR_LOG"], "a") as log:
     log.write(json.dumps(sys.argv[1:], ensure_ascii=False) + "\\n")
 if sys.argv[1:3] == ["workspace", "get"]:
     print(json.dumps({"result": {"workspace": json.loads(os.environ["FAKE_HERDR_WORKSPACE"])}}))
+if sys.argv[1:3] == ["pane", "list"]:
+    print(json.dumps({"result": {"panes": json.loads(os.environ["FAKE_PANES"])}}))
+if sys.argv[1:3] == ["pane", "report-metadata"] and os.environ.get("FAIL_PANE"):
+    sys.exit(1)
 sys.exit(int(os.environ.get("FAKE_HERDR_EXIT", "0")))
 """
 
@@ -46,6 +50,10 @@ class HerdrSessionStatusTest(unittest.TestCase):
         self.log = Path(temp.name) / "calls.jsonl"
         self.env = {
             **os.environ,
+            "HOME": temp.name,
+            "XDG_STATE_HOME": temp.name,
+            "HERDR_SOCKET_PATH": str(Path(temp.name) / "herdr.sock"),
+            "FAKE_PANES": json.dumps([{"pane_id": "w1:p1", "workspace_id": "w1"}]),
             "HERDR_ENV": "1",
             "HERDR_PANE_ID": "w1:p1",
             "HERDR_WORKSPACE_ID": "w1",
@@ -67,17 +75,26 @@ class HerdrSessionStatusTest(unittest.TestCase):
             text=True,
             check=False,
         )
-        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+        if payload.get("hook_event_name") == "BeforeAgent":
+            context = json.loads(result.stdout)["hookSpecificOutput"]
+            self.assertEqual(context["hookEventName"], "BeforeAgent")
+            self.assertIn("ユーザーのタスク:", context["additionalContext"])
+        else:
+            self.assertEqual(result.stdout, "")
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
         if not self.log.exists():
             return []
         return [json.loads(line) for line in self.log.read_text(encoding="utf-8").splitlines()]
 
     def status(self, calls, target=("pane", "w1:p1")):
         """The status token values reported to the pane, or to another target, by name."""
-        reports = [call for call in calls if (call[0], call[2]) == target and call[1] == "report-metadata"]
+        reports = [call for call in calls if call[1] == "report-metadata" and (call[0], call[2]) == target]
         call = next(call for call in reports if any(arg.startswith("task=") for arg in call))
         tokens = dict(arg.split("=", 1) for arg in call if "=" in arg)
         self.project = tokens.pop("project", None)
+        self.goal = tokens.pop("goal", None)
+        tokens.pop("autoname", None)
+        tokens.pop("autoname_prev", None)
         return tokens
 
     def renames(self, calls):
@@ -87,7 +104,7 @@ class HerdrSessionStatusTest(unittest.TestCase):
         """The names each workspace report records as this hook's own."""
         reports = [call for call in calls if call[:2] == ["workspace", "report-metadata"]]
         tokens = [dict(arg.split("=", 1) for arg in call if "=" in arg) for call in reports]
-        return [token for token in tokens if "autoname" in token]
+        return [{k: v for k, v in t.items() if k.startswith("autoname")} for t in tokens if "autoname" in t]
 
     def test_reports_the_users_task_wrapped_to_the_sidebar(self) -> None:
         self.assertEqual(
@@ -148,31 +165,88 @@ class HerdrSessionStatusTest(unittest.TestCase):
         self.assertEqual(self.renames(calls), [["workspace", "rename", "w1", "状態表示 herdr"]])
         self.assertEqual(self.status(calls)["task"], "PR の差分を見て、マージし")
 
-    def test_keeps_the_previous_status_when_the_reply_has_no_status_lines(self) -> None:
-        self.assertEqual(self.run_hook("了解です。"), [])
+    def assert_neutral(self, reply):
+        calls = self.run_hook(reply)
+        self.assertEqual(self.renames(calls), [])
+        self.assertEqual(self.status(calls), {"task": "", "task2": "", "task3": "", "now": "応答済み", "done": ""})
 
-    def test_keeps_the_previous_status_when_only_one_status_line_is_present(self) -> None:
-        self.assertEqual(self.run_hook("目的: 状態表示 herdr ─ いま: レビュー待ち"), [])
+    def test_does_not_claim_completion_without_a_footer(self) -> None:
+        self.assert_neutral("了解です。")
 
-    def test_keeps_the_previous_status_when_a_blank_line_separates_the_status_lines(self) -> None:
-        self.assertEqual(self.run_hook("目的: 状態表示 herdr ─ いま: レビュー待ち\n\nユーザーのタスク: なし"), [])
+    def test_ignores_an_incomplete_footer(self) -> None:
+        self.assert_neutral("目的: 状態表示 herdr ─ いま: レビュー待ち")
 
-    def test_keeps_the_previous_status_when_text_follows_the_status_lines(self) -> None:
-        self.assertEqual(self.run_hook(REPLY + "\n\n上の 2 行は例です。"), [])
+    def test_ignores_a_footer_with_a_blank_line_between_fields(self) -> None:
+        self.assert_neutral("目的: 状態表示 herdr ─ いま: レビュー待ち\n\nユーザーのタスク: なし")
+
+    def test_ignores_a_mid_reply_example(self) -> None:
+        self.assert_neutral(REPLY + "\n\n上の 2 行は例です。")
+
+    def test_reads_a_fenced_footer_before_one_postscript(self):
+        reply = "検証しました。\n\n```\n目的: 確認 ─ いま: 確認待ち\nユーザーのタスク: 回答する\n```\n\n実機は未確認です。"
+        self.assertEqual(self.status(self.run_hook(reply))["task"], "回答する")
+
+    def test_does_not_report_a_fenced_template(self):
+        self.assert_neutral("```\n目的: <name> ─ いま: <next step>\nユーザーのタスク: <task>\n```\n\n例です。")
 
     def test_clears_the_status_when_the_user_sends_a_prompt(self) -> None:
         calls = self.run_hook(hook_event_name="UserPromptSubmit", last_assistant_message=None)
 
         cleared = {"task": "", "task2": "", "task3": "", "now": "", "done": ""}
         self.assertEqual((self.status(calls), self.status(calls, ("workspace", "w1"))), (cleared, cleared))
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(sum(call[1] == "report-metadata" for call in calls), 2)
 
     def test_clears_the_previous_sessions_status_when_a_session_starts(self) -> None:
         calls = self.run_hook(hook_event_name="SessionStart", source="startup", last_assistant_message=None)
 
         cleared = {"task": "", "task2": "", "task3": "", "now": "", "done": ""}
         self.assertEqual((self.status(calls), self.status(calls, ("workspace", "w1"))), (cleared, cleared))
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(sum(call[1] == "report-metadata" for call in calls), 2)
+
+    def test_gemini_commands_inject_the_format_then_read_the_response(self):
+        config = SCRIPT.parents[2] / "gemini/herdr-hooks.json"
+        hooks = json.loads(config.read_text())["hooks"]
+        home = self.log.parent
+        (home / ".claude").mkdir()
+        (home / ".claude/hooks").symlink_to(SCRIPT.parent)
+        for event in ("SessionStart", "BeforeAgent", "AfterAgent"):
+            self.assertEqual(hooks[event][0]["matcher"], "*")
+            command = hooks[event][0]["hooks"][0]["command"]
+            calls = self.run_hook(None, hook_event_name=event, prompt_response=REPLY, command=["sh", "-c", command])
+            status = self.status(calls, ("workspace", "w1"))
+            self.assertEqual(status["task"], "PR の差分を見て、マージし" if event == "AfterAgent" else "")
+            self.log.unlink()
+
+    def test_pane_error_still_updates_the_verified_workspace(self):
+        self.env["FAIL_PANE"] = "1"
+        calls = self.run_hook()
+        self.assertTrue(self.status(calls, ("workspace", "w1"))["task"])
+        self.assertTrue(self.renames(calls))
+
+    def test_other_panes_do_not_clear_a_waiting_task(self):
+        self.env["FAKE_PANES"] = json.dumps([
+            {"pane_id": "w1:p1", "workspace_id": "w1"},
+            {"pane_id": "w1:p2", "workspace_id": "w1", "tokens": {"task": "確認する", "task2": "項目"}},
+        ])
+        for event in ("SessionStart", "UserPromptSubmit", "Stop"):
+            calls = self.run_hook("目的: B ─ いま: 完了\nユーザーのタスク: なし", pane_count=2, hook_event_name=event)
+            self.assertEqual(self.status(calls)["task"], "")
+            status = self.status(calls, ("workspace", "w1"))
+            self.assertEqual((status["task"], status["task2"], status["done"]), ("確認する", "項目", ""))
+            self.assertFalse(self.renames(calls))
+            self.log.unlink()
+
+    def test_routes_a_stale_pane_to_the_matching_live_session_only(self):
+        self.env["FAKE_PANES"] = json.dumps([
+            {"pane_id": "w1:p1", "workspace_id": "w1", "agent_session": {"value": "other"}},
+            {"pane_id": "w2:p1", "workspace_id": "w2", "agent_session": {"value": "mine"}},
+        ])
+        calls = self.run_hook(session_id="mine")
+        self.assertTrue(self.status(calls, ("workspace", "w2"))["task"])
+        self.assertTrue(self.status(calls, ("pane", "w2:p1"))["task"])
+        self.assertFalse(any("w1" in call or "w1:p1" in call for call in calls))
+        self.log.unlink()
+        self.assertFalse(any(c[1] in ("report-metadata", "rename") for c in self.run_hook(session_id="missing")))
 
     def test_a_new_session_clears_the_status_through_the_hooks_settings_registers(self) -> None:
         hooks = json.loads(SETTINGS.read_text(encoding="utf-8"))["hooks"]
@@ -273,6 +347,17 @@ class HerdrSessionStatusTest(unittest.TestCase):
         calls = self.run_hook(label="古い名前", tokens={"autoname": "古い名前"})
 
         self.assertEqual(self.renames(calls), [["workspace", "rename", "w1", "状態表示 herdr"]])
+
+    def test_restart_loses_tokens_but_not_ownership_of_an_automatic_label(self):
+        self.run_hook()
+        self.log.unlink()
+        calls = self.run_hook(REPLY.replace("状態表示 herdr", "次の目標"), label="状態表示 herdr")
+        self.assertEqual(self.renames(calls), [["workspace", "rename", "w1", "次の目標"]])
+        self.log.unlink()
+        calls = self.run_hook(label="手動設定")
+        self.assertFalse(self.renames(calls))
+        self.status(calls, ("workspace", "w1"))
+        self.assertEqual(self.goal, "状態表示 herdr")
 
     def test_does_not_adopt_a_typed_label_that_equals_the_goal(self) -> None:
         calls = self.run_hook(label="状態表示 herdr", tokens={})

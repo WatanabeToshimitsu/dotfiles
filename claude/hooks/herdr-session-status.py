@@ -1,25 +1,28 @@
 #!/usr/bin/env python3
-"""Claude Code and Codex hook: show a session's goal and the user's task in the herdr sidebar.
+"""Publish session and turn events from agent hooks to Herdr Spaces."""
 
-On Stop, reads the two status lines that end a reply, reports them to the session's herdr pane
-and workspace, and names the workspace after the goal. On UserPromptSubmit, clears the status, since the user
-has just acted; on SessionStart, clears what the previous session in the pane left.
-Try it: echo '{"last_assistant_message": "目的: x ─ いま: y\\nユーザーのタスク: なし"}' | python3 herdr-session-status.py
-"""
-
+from contextlib import suppress
+import fcntl
+import hashlib
 import json
 import os
+from pathlib import Path
 import re
 import subprocess
 import sys
 import unicodedata
 
-# Keep one source so either CLI can clear the previous session in the same pane.
+# Keep the original source so any agent can clear the previous session in its pane.
 SOURCE = "claude:session-status"
 GOAL = re.compile(r"^目的[:：]\s*(.+?)\s+[─—–-]\s+いま[:：]\s*(.+)$")
 TASK = re.compile(r"^ユーザーのタスク[:：]\s*(.+)$")
 # A Spaces status row holds this many columns at the sidebar width .config/herdr/config.toml pins.
 ROW_COLUMNS = 26
+EMPTY = dict(task="", task2="", task3="", now="", done="", goal="")
+FOOTER_HINT = """Unless a specific output format is required, end the final reply with:
+目的: <short stable goal> ─ いま: <current step>
+ユーザーのタスク: <action the user needs to take>
+Use なし for no action. Start the step with 完了 only when the goal is complete."""
 
 
 def herdr(*args):
@@ -27,27 +30,37 @@ def herdr(*args):
         [os.environ.get("HERDR_BIN_PATH", "herdr"), *args],
         capture_output=True,
         text=True,
-        timeout=3,
+        timeout=1,
         check=True,
     )
     return json.loads(result.stdout)["result"] if result.stdout.strip() else {}
 
 
-def report(pane, **tokens):
+def report(kind, target, tokens):
     # An empty value clears the token, and herdr drops a sidebar row that has no value.
     args = [arg for name, value in tokens.items() for arg in ("--token", f"{name}={value}")]
-    # The workspace shows the status in the Spaces panel; the pane copy feeds the agent picker.
-    # shortcut: agents sharing a workspace overwrite each other there, report per pane rows if that hurts
-    targets = [("pane", pane), ("workspace", os.environ.get("HERDR_WORKSPACE_ID"))]
-    for kind, target in targets:
-        if target:
-            herdr(kind, "report-metadata", target, "--source", SOURCE, *args)
+    herdr(kind, "report-metadata", target, "--source", SOURCE, *args)
+
+
+def target_pane(panes, inherited, session):
+    # A shared agent process can inherit the wrong terminal's environment.
+    if session:
+        matches = [p for p in panes if (p.get("agent_session") or {}).get("value") == session]
+        if matches:
+            return matches[0] if len(matches) == 1 else None
+    pane = next((p for p in panes if p["pane_id"] == inherited), None)
+    if not pane:
+        # Only Herdr can resolve the caller's old ID after a pane move.
+        pane = herdr("pane", "current", "--current")["pane"]
+    if session and (pane.get("agent_session") or {}).get("value") not in (None, session):
+        return None
+    return pane
 
 
 def project(cwd):
     """The repository's name, also from one of its worktrees; the directory name outside git."""
     command = ["git", "-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"]
-    common = subprocess.run(command, capture_output=True, text=True, timeout=3).stdout.strip()
+    common = subprocess.run(command, capture_output=True, text=True, timeout=1).stdout.strip()
     # A worktree's own directory is named after its branch, so the shared .git locates the repo.
     # shortcut: a submodule or a bare repository's worktree shows its directory name, read --show-toplevel if they come up
     return os.path.basename(os.path.dirname(common) if os.path.basename(common) == ".git" else cwd)
@@ -68,52 +81,102 @@ def sidebar_rows(text):
     return rows + [""] * (3 - len(rows))
 
 
-def name_workspace(workspace, name, cwd):
-    info = herdr("workspace", "get", workspace)["workspace"]
-    label, tokens = info["label"], info.get("tokens") or {}
-    # herdr does not record who set a label. Only its default, the directory name, and the
-    # names this hook recorded as its own are replaced; any other label is one the user typed.
-    own = (os.path.basename(cwd), tokens.get("autoname"), tokens.get("autoname_prev"))
-    if info["pane_count"] != 1 or label not in own or label == name:
-        return
-    # Recorded before the rename, with the label being replaced: if either call then fails,
-    # the label is still one of the recorded names and the next stop can finish the job.
-    marker = ("--token", f"autoname={name}", "--token", f"autoname_prev={label}")
-    herdr("workspace", "report-metadata", workspace, "--source", SOURCE, *marker)
-    herdr("workspace", "rename", workspace, name)
-
-
-def main():
-    data = json.load(sys.stdin)
-    pane = os.environ.get("HERDR_PANE_ID")
-    if os.environ.get("HERDR_ENV") != "1" or not pane or data.get("agent_id"):
-        return
-    cwd = data.get("cwd") or ""
-    if data.get("hook_event_name") in ("UserPromptSubmit", "SessionStart"):
-        report(pane, project=project(cwd), task="", task2="", task3="", now="", done="")
-        return
-
-    reply = (data.get("last_assistant_message") or "").rstrip()
+def footer(reply):
+    reply = reply.rstrip()
     if reply.endswith("</oai-mem-citation>"):
         reply = reply.rpartition("\n<oai-mem-citation>")[0].rstrip()
     lines = [line.strip() for line in reply.splitlines()]
+    # Some clients append one short closing note after a separately fenced footer.
+    if (len(lines) >= 6 and lines[-6].startswith("```") and lines[-3:-1] == ["```", ""]
+            and len(lines[-1]) <= 160 and not re.search(r"例です|記入例|example", lines[-1], re.I)):
+        lines = lines[:-2]
     if lines and lines[-1].startswith("```"):
         lines.pop()
-    # Only the reply's last two lines count: the same lines quoted mid-reply are an example.
     goal, task = (GOAL.match(lines[-2]), TASK.match(lines[-1])) if len(lines) > 1 else (None, None)
-    if not (goal and task):
-        return
+    if not (goal and task) or goal[1].startswith("<"):
+        return dict(EMPTY, now="応答済み")
     name, step, task = goal.group(1).strip(), goal.group(2).strip(), task.group(1).strip()
 
     if task.rstrip("。") == "なし":
         # Not 完了 anywhere in いま: "#1 完了、#2 は未着手" is partial; claude/CLAUDE.md leads with 完了 only when done.
         done = "✓" if step.startswith("完了") else ""
-        report(pane, project=project(cwd), task="", task2="", task3="", now=step, done=done)
+        return dict(EMPTY, goal=name, now=step, done=done)
+    first, second, third = sidebar_rows(task)
+    return dict(EMPTY, goal=name, task=first, task2=second, task3=third)
+
+
+def digest(*parts):
+    return hashlib.sha256("\0".join(parts).encode()).hexdigest()
+
+
+def publish(pane, cwd, tokens, state):
+    workspace = pane["workspace_id"]
+    # A pane error must not suppress Spaces for a verified destination.
+    with suppress(subprocess.SubprocessError):
+        report("pane", pane["pane_id"], tokens)
+    info = herdr("workspace", "get", workspace)["workspace"]
+    if info["pane_count"] > 1:
+        # A pending action in another pane takes precedence over a new turn or completion.
+        panes = herdr("pane", "list", "--workspace", workspace)["panes"]
+        for other in panes:
+            if other["workspace_id"] != workspace:
+                continue
+            status = tokens if other["pane_id"] == pane["pane_id"] else other.get("tokens") or {}
+            if status.get("task"):
+                tokens = {key: status.get(key, "") for key in tokens}
+                break
+
+    label, old = info["label"], info.get("tokens") or {}
+    name = tokens["goal"]
+    # A cold restart keeps the label but drops Herdr tokens. Persist only a fingerprint.
+    own = label in (os.path.basename(cwd), old.get("autoname"), old.get("autoname_prev"))
+    if state and not own:
+        state.seek(0)
+        own = state.read() == digest(cwd, label)
+    rename = name and name != label and info["pane_count"] == 1 and own
+    # Keep both names until the next successful rename in case this one fails.
+    if rename:
+        tokens.update(autoname=name, autoname_prev=label)
+    report("workspace", workspace, dict(tokens, goal="" if rename or name == label else name))
+    if rename:
+        herdr("workspace", "rename", workspace, name)
+        if state:
+            state.seek(0)
+            state.truncate()
+            state.write(digest(cwd, name))
+
+
+def main():
+    data = json.load(sys.stdin)
+    inherited = os.environ.get("HERDR_PANE_ID")
+    if os.environ.get("HERDR_ENV") != "1" or not inherited or data.get("agent_id"):
+        return
+    event = data.get("hook_event_name")
+    if event in ("SessionStart", "UserPromptSubmit", "BeforeAgent"):
+        tokens = EMPTY.copy()
+    elif event in ("Stop", "AfterAgent"):
+        tokens = footer(data.get("last_assistant_message") or data.get("prompt_response") or "")
     else:
-        first, second, third = sidebar_rows(task)
-        report(pane, project=project(cwd), task=first, task2=second, task3=third, now="", done="")
-    if workspace := os.environ.get("HERDR_WORKSPACE_ID"):
-        name_workspace(workspace, name, cwd)
+        return
+    pane = target_pane(herdr("pane", "list")["panes"], inherited, data.get("session_id"))
+    if not pane:
+        return
+    if event == "BeforeAgent":
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": FOOTER_HINT}}))
+    cwd = data.get("cwd") or pane.get("cwd") or ""
+    tokens["project"] = project(cwd)
+    directory = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "herdr-session-status"
+    key = digest(os.environ.get("HERDR_SOCKET_PATH", ""), pane["workspace_id"])
+    try:
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        state = (directory / key).open("a+")
+    except OSError:
+        publish(pane, cwd, tokens, None)
+        return
+    with state:
+        # Serialize the pane update and Spaces selection across concurrent hooks.
+        fcntl.flock(state, fcntl.LOCK_EX)
+        publish(pane, cwd, tokens, state)
 
 
 if __name__ == "__main__":
