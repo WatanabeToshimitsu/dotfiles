@@ -1,38 +1,44 @@
-# Scheduled and unattended repository work
+# Scheduled repository work
 
-Planning a run authorizes neither its launch nor any write. The user approves
-each run.
+A run's contract is its approved goal or task prompt. Past runs:
+[a read-only Desktop scheduled task](https://github.com/WatanabeToshimitsu/dotfiles/issues/60)
+and [one unattended `/goal` run to a PR](https://github.com/WatanabeToshimitsu/dotfiles/issues/428).
 
-## Runners in use
+## Select an available runner
 
-- One bounded unattended run: the proposing session launches
-  `claude -p --model <model> --permission-mode auto --max-budget-usd <usd> --output-format stream-json --verbose "/goal <condition>"`
-  and keeps the stream for the record. `--max-budget-usd` works only with
-  `-p`; pick it from `plan-budget.py check --usd <usd>`.
-- Recurring local read-only checks: a Desktop scheduled task
-  (https://github.com/WatanabeToshimitsu/dotfiles/issues/60).
+Use the client's native scheduling tools when available and follow their current
+instructions. Confirm the runner's actual capabilities before proposing it.
 
-Confirm a runner's current capabilities before proposing one not listed here.
+Cloud and CI work must not depend on local uncommitted state. Each scheduled
+local write run uses an isolated worktree. Do not change providers, permissions,
+authentication, or spending to make a proposed runner available.
 
-## The goal is the run's contract
+## Preserve approval and stop boundaries
 
-The `/goal` text states:
+Creating a plan does not activate a schedule. Use existing explicit authorization
+where it covers the proposed action; otherwise obtain approval of the concrete
+contract and schedule before activation. Repository writes require a project
+contract approved for that scope. Without one, or while it is draft, stay
+read-only within the existing discovery authority and hand off candidates.
+Do not create a schedule merely because the user asks about its status.
 
-- the one issue the run may take, and the branch, worktree, and PR it may
-  write to; everything else stays read-only
-- the publication it may do, such as pushing that branch and opening one PR.
-  Interactive PR approval does not carry over to an unattended run. Never merge.
-- a completion state the goal evaluator can judge from the conversation, and
-  the evidence to print
-- when to stop: a check still failing after three fixes, the same failure twice
-  in a row, a permission denial, an out-of-scope change or decision, or the
-  time limit. On stopping, print what was tried and what still fails.
-- the status line to the proposing session, as in [goals](goals.md)
+The shared read-only default permits one bounded maintenance check, then a
+handoff and stop. It does not permit edits, Git/GitHub mutations, external writes,
+new initiatives, or scheduling the next run. Follow any narrower project rules.
 
-## After the run
+Apply the delivery stage contract to authorized changes, including ownership,
+independent review, one writer, and verification. A contract does not grant
+auto-merge, production operations, secret changes, or permanent PR-creation
+approval. Follow the
+[publication guidance](https://github.com/WatanabeToshimitsu/dotfiles/blob/main/docs/pr-approval.md)
+for each PR's preparation, inspection, and approval rules. Interactive PR approval
+or automatic creation alone does not authorize scheduled or unattended publication: the
+approved project contract must explicitly cover that execution, publication, and
+its limits. Preserve all native permission checks.
 
-Before reporting, rerun the run's key check yourself, and compare remote
-branches, PRs, worktrees, and the main checkout with a snapshot taken before
-launch. Record in the issue the elapsed time, human interventions, usage,
-where the run stopped, the evidence, and what is left to clean up. Example:
-https://github.com/WatanabeToshimitsu/dotfiles/issues/428.
+Stop at the first exhausted budget, missing authority, changed ownership,
+contract stop condition, or unresolved consequential decision. Repair failed
+checks only within the contract's allowed scope and repair budget. Record the result, actual
+checks, intervention count, stop reason, and next resumption point in the
+approved Issue, PR, or file. Report unknown state as unknown. Do not silently
+retry, broaden scope, or schedule another run outside the approved contract.
