@@ -8,6 +8,7 @@ commands themselves go to a JSONL file outside the repository.
 import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 import json
 import os
 from pathlib import Path
@@ -41,7 +42,8 @@ def hook_dir(version, target):
 
 
 def commands(transcripts, since_days):
-    cutoff = time.time() - since_days * 86400
+    now = time.time()
+    cutoff = now - since_days * 86400
     seen = set()
     for path in sorted(Path(transcripts).rglob("*.jsonl")):
         if path.stat().st_mtime < cutoff:
@@ -51,9 +53,19 @@ def commands(transcripts, since_days):
                 if '"Bash"' not in line:
                     continue
                 try:
-                    content = (json.loads(line).get("message") or {}).get("content")
+                    row = json.loads(line)
+                    if not isinstance(row, dict) or row.get("type") != "assistant":
+                        continue
+                    timestamp = row.get("timestamp")
+                    if not isinstance(timestamp, str):
+                        continue
+                    when = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
                 except ValueError:
                     continue
+                # Resuming a session updates the file, including the older turns in it.
+                if when.tzinfo is None or not cutoff <= when.timestamp() <= now:
+                    continue
+                content = (row.get("message") or {}).get("content")
                 for item in content if isinstance(content, list) else []:
                     if not (isinstance(item, dict) and item.get("type") == "tool_use"
                             and item.get("name") == "Bash" and isinstance(item.get("input"), dict)):
@@ -87,7 +99,8 @@ def main():
     parser.add_argument("--after", default=str(ROOT / "claude" / "hooks"),
                         help="git ref or directory with the new guards (default: working tree)")
     parser.add_argument("--transcripts", default=str(Path.home() / ".claude" / "projects"))
-    parser.add_argument("--since", type=float, default=14, help="days of transcripts to read")
+    parser.add_argument("--since", type=float, default=14,
+                        help="days of timestamped Bash calls in recently updated transcripts")
     parser.add_argument("--limit", type=int, default=0, help="replay at most this many commands")
     parser.add_argument("--out", help="JSONL file for changed commands (default: a new temp file)")
     args = parser.parse_args()
