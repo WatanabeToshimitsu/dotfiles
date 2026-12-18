@@ -187,7 +187,7 @@ class HerdrSessionStatusTest(unittest.TestCase):
         self.assert_neutral(REPLY + "\n\n上の 2 行は例です。")
 
     def test_reads_a_fenced_footer_before_one_postscript(self):
-        reply = "検証しました。\n\n```\n目的: 確認 ─ いま: 確認待ち\nユーザーのタスク: 回答する\n```\n\n実機は未確認です。"
+        reply = "例外処理を修正しました。\n\n```\n目的: 確認 ─ いま: 確認待ち\nユーザーのタスク: 回答する\n```\n\n実機は未確認です。"
         self.assertEqual(self.status(self.run_hook(reply))["task"], "回答する")
 
     def test_does_not_report_a_fenced_template(self):

@@ -91,9 +91,9 @@ def footer(reply):
     body, _, note = reply.rpartition("\n\n")
     if body.endswith("\n```") and "\n" not in note and len(note) <= 160:
         intro, _, block = body.rpartition("\n\n")
-        context = intro.rpartition("\n")[-1] + note
-        if (block.startswith("```") and block.count("\n") == 3
-                and not re.search(r"例|サンプル|example", context, re.I)):
+        context = intro.rpartition("\n")[-1] + "\n" + note
+        example = re.search(r"(?:例|サンプル|\bexample)(?:です)?[。.:：]?$", context, re.I | re.M)
+        if block.startswith("```") and block.count("\n") == 3 and not example:
             reply = body
     lines = [line.strip() for line in reply.splitlines()]
     if lines and lines[-1].startswith("```"):
