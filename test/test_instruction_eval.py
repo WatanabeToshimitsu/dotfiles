@@ -1,8 +1,14 @@
 import importlib.util
+import io
 import json
+from contextlib import redirect_stdout
 from pathlib import Path
+import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "instruction-eval.py"
@@ -89,6 +95,58 @@ class BuildPluginTest(unittest.TestCase):
         self.assertEqual((plugin / "skills" / "flow" / "SKILL.md").read_text(), "skill\n")
         self.assertEqual((self.root / "claude" / "skills" / "flow" / "SKILL.md").read_text(),
                          "skill\n- ask in the session\n")
+
+    def evaluate(self, out, *args, runs=None, status=0, wrong_case=False):
+        def evaluate_plugin(command, **kwargs):
+            path = Path(command[command.index("--json") + 1])
+            score = int(path.parent.name == "current")
+            results = [{"score": score, "error": None}] * 3
+            if runs is not None and not score:
+                results = runs
+            case = {"name": "wrong" if wrong_case else path.parent.parent.name, "arms": {"with": results}}
+            path.write_text(json.dumps({"cases": [case], "costUsd": 0}))
+            return subprocess.CompletedProcess(command, status)
+
+        (self.case / "ablation.json").write_text(json.dumps({"file": "CLAUDE.md", "remove": "project"}))
+        output = io.StringIO()
+        with patch.object(instruction_eval, "ROOT", self.root), \
+                patch.object(instruction_eval, "CASES", self.case.parent), \
+                patch.object(sys, "argv", [str(SCRIPT), "--out", str(out), *args]), \
+                patch.object(subprocess, "run", side_effect=evaluate_plugin) as run, \
+                redirect_stdout(output), self.assertRaises(SystemExit) as stopped:
+            instruction_eval.main()
+        return stopped.exception.code, output.getvalue(), run.call_count
+
+    def test_checks_all_requested_removals_before_starting_any_model(self):
+        stale = self.case.parent / "stale"
+        shutil.copytree(self.case, stale)
+        (stale / "ablation.json").write_text(json.dumps({"file": "CLAUDE.md", "remove": "outdated"}))
+        code, _, calls = self.evaluate(self.out, "state", "stale")
+        self.assertIn("appears 0 times", str(code))
+        self.assertEqual(calls, 0)
+        code, _, calls = self.evaluate(self.out / "single", "--arm", "current", "./stale/")
+        self.assertEqual((code, calls), (0, 1))
+        (stale / "ablation.json").write_text(json.dumps({"file": "CLAUDE.md", "remove": []}))
+        code, _, calls = self.evaluate(self.out / "empty", "stale")
+        self.assertNotEqual(code, 0)
+        self.assertEqual(calls, 0)
+
+    def test_only_complete_successful_evaluations_can_pass(self):
+        code, output, calls = self.evaluate(self.out)
+        self.assertEqual((code, calls), (0, 2))
+        self.assertIn("PASS", output)
+        failed = {"score": 0, "error": None}
+        for label, options in [
+            ("partial", {"runs": [failed]}),
+            ("error", {"runs": [failed, failed, {"score": 0, "error": "timeout"}]}),
+            ("invalid", {"runs": [{"score": -1, "error": None}] * 3}),
+            ("exit", {"status": 1}),
+            ("mismatch", {"wrong_case": True}),
+        ]:
+            with self.subTest(label):
+                code, output, _ = self.evaluate(self.out / label, **options)
+                self.assertNotEqual(code, 0)
+                self.assertNotIn("PASS", output)
 
 
 class VerdictTest(unittest.TestCase):
