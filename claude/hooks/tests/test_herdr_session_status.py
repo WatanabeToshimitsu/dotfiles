@@ -201,11 +201,15 @@ class HerdrSessionStatusTest(unittest.TestCase):
         self.assertEqual(self.renames(calls), [["workspace", "rename", "w1", "調査"]])
 
     def test_does_not_request_a_retry_for_structured_or_empty_responses(self):
-        for reply in ('{"ok":true}', "```python\nprint(1)\n```", None):
+        for reply in ('{"ok":true}', "```python\nprint(1)\n```", "~~~python\nprint(1)\n~~~", None):
             with self.subTest(reply=reply):
                 calls = self.run_hook(reply, stop_hook_active=False)
                 self.assertEqual(self.status(calls)["now"], "応答済み")
                 self.log.unlink()
+
+    def test_prose_between_code_blocks_can_still_request_a_correction(self):
+        reply = "```diff\n-old\n```\n\n実行例です。\n\n```sh\nls\n```"
+        self.run_hook(reply, retry="block", stop_hook_active=False)
 
     def test_ignores_an_incomplete_footer(self) -> None:
         self.assert_neutral("目的: 状態表示 herdr ─ いま: レビュー待ち")

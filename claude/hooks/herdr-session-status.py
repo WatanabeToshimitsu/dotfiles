@@ -92,12 +92,22 @@ def reply_text(data):
 
 def can_retry(reply):
     # A status suffix would break a machine-readable answer.
-    if not reply or (reply.startswith("```") and reply.endswith("```")):
-        return False
-    try:
+    with suppress(json.JSONDecodeError):
         json.loads(reply)
-    except json.JSONDecodeError:
-        return True
+        return False
+
+    # Request a correction only for prose outside fenced code.
+    fence = ""
+    for line in reply.splitlines():
+        line = line.strip()
+        if fence:
+            if line.startswith(fence) and not line.strip(fence[0]):
+                fence = ""
+        elif line:
+            opening = re.match(r"`{3,}|~{3,}", line)
+            if not opening:
+                return True
+            fence = opening[0]
     return False
 
 
