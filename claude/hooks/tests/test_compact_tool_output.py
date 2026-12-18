@@ -209,6 +209,19 @@ class CompactToolOutputTest(unittest.TestCase):
                 self.assertEqual(result.stderr, "")
                 self.assertFalse(cache.exists())
 
+    def test_stats_and_expiry_ignore_unrelated_json(self) -> None:
+        self.run_hook("Read", read_response(LARGE))
+        archive = next(self.cache_dir.glob("*.json"))
+        other = self.cache_dir / "summary.json"
+        other.write_text("{}")
+        for path in (archive, other):
+            os.utime(path, (1, 1))
+        stats = self.run_script("stats").stdout
+        self.run_hook("Read", read_response(LARGE))
+        self.assertFalse(archive.exists())
+        self.assertTrue(other.exists())
+        self.assertIn("archives: 1", stats)
+
     def test_malformed_input_fails_open_without_retaining_payload(self) -> None:
         secret = "credential-do-not-log"
         result = self.run_script(input_text="{" + secret)
