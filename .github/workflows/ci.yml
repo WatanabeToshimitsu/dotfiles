@@ -80,6 +80,10 @@ jobs:
   test-weakening:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    # Two runs on one PR could both find no comment and both post one.
+    concurrency:
+      group: test-weakening-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
     permissions:
       contents: read
       pull-requests: write
@@ -110,8 +114,10 @@ jobs:
           else
             { echo "$marker"; echo '最新の push では、テストを弱める変更は見つかりませんでした。'; } > "$body"
           fi
-          id=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" --paginate \
-            --jq "[.[] | select(.body | startswith(\"$marker\")) | .id][0] // empty" | head -n 1)
+          # A failed listing stops the step here instead of posting a second comment.
+          ids=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" --paginate \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id")
+          id=${ids%%$'\n'*}
           if [ -n "$id" ]; then
             gh api -X PATCH "repos/$REPO/issues/comments/$id" -F "body=@$body" > /dev/null
           elif [ -s "$RUNNER_TEMP/findings.txt" ]; then
