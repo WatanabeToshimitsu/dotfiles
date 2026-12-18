@@ -51,6 +51,8 @@ def build_plugin(root, case, target, ablate):
     shutil.copytree(case, target / "evals" / case.name)
     texts = {path: (root / path).read_text() for path in INSTRUCTION_FILES}
     if ablate:
+        if not removals or not all(removals):
+            raise SystemExit(f"{case.name}: no text to remove")
         path = ablation["file"]
         if path in texts:
             for removal in removals:
@@ -80,21 +82,32 @@ def verdict(current, ablated):
     return all(score == 1 for score in current) and 2 * sum(score < 1 for score in ablated) > len(ablated)
 
 
-def run_arm(case, arm, out, args):
-    ablation = json.loads((case / "ablation.json").read_text())
-    plugin = build_plugin(ROOT, case, out / case.name / arm / "plugin", arm == "ablated")
-    result = out / case.name / arm / "result.json"
-    command = ["claude", "plugin", "eval", str(plugin), "--case", case.name, "--ablation", "none",
+def run_arm(name, arm, plugin, args):
+    ablation = json.loads((plugin / "evals" / name / "ablation.json").read_text())
+    result = plugin.parent / "result.json"
+    command = ["claude", "plugin", "eval", str(plugin), "--case", name, "--ablation", "none",
                "--no-publish", "--trust-plugin", "--threshold", "0", "--runs", str(args.runs),
                "--model", args.model, "--judge-model", args.judge_model, "-j", str(args.concurrency),
-               "--output-dir", str(out / case.name / arm / "results")]
+               "--output-dir", str(plugin.parent / "results")]
     command += ["--allow-tools", f"Read(/{plugin}/**)", *ablation.get("allow_tools", []), "--json", str(result)]
-    subprocess.run(command, stdout=subprocess.DEVNULL, check=False)
+    process = subprocess.run(command, stdout=subprocess.DEVNULL, check=False)
+    if process.returncode:
+        raise SystemExit(f"{name} {arm}: eval exited with status {process.returncode}")
     if not result.is_file():
-        raise SystemExit(f"{case.name} {arm}: no result; rerun the command by hand to see why: {command}")
+        raise SystemExit(f"{name} {arm}: missing {result}")
     data = json.loads(result.read_text())
+    if len(data["cases"]) != 1 or data["cases"][0]["name"] != name:
+        raise SystemExit(f"{name} {arm}: unexpected case in {result}")
     runs = data["cases"][0]["arms"]["with"]
-    return [run["score"] for run in runs], [run["error"] for run in runs if run["error"]], data["costUsd"]
+    if len(runs) != args.runs:
+        raise SystemExit(f"{name} {arm}: expected {args.runs} runs, got {len(runs)} in {result}")
+    scores = []
+    for run in runs:
+        score = run["score"]
+        if run["error"] or type(score) not in (int, float) or not 0 <= score <= 1:
+            raise SystemExit(f"{name} {arm}: failed run or invalid score in {result}")
+        scores.append(score)
+    return scores, data["costUsd"]
 
 
 def main():
@@ -107,19 +120,29 @@ def main():
     parser.add_argument("-j", "--concurrency", type=int, default=3)
     parser.add_argument("--out", type=Path, help="where plugins and results go; default: a new temp directory")
     args = parser.parse_args()
+    if args.runs < 1:
+        parser.error("--runs must be positive")
     out = args.out or Path(tempfile.mkdtemp(prefix="instruction-eval-"))
-    names = args.cases or sorted(p.name for p in CASES.iterdir() if (p / "ablation.json").is_file())
+    cases = [CASES / name for name in args.cases] or sorted(
+        path for path in CASES.iterdir() if (path / "ablation.json").is_file())
     arms = ["current", "ablated"] if args.arm == "both" else [args.arm]
     print(f"results: {out}")
+    # Prepare every comparison before spending model runs on any of them.
+    plugins = {}
+    for case in cases:
+        for arm in arms:
+            target = out / case.name / arm
+            if (target / "result.json").exists():
+                parser.error(f"{case.name} {arm}: result already exists in {target}")
+            plugins[case.name, arm] = build_plugin(ROOT, case, target / "plugin", arm == "ablated")
+
     ok = True
-    for name in names:
+    for case in cases:
+        name = case.name
         scores, cost = {}, 0.0
         for arm in arms:
-            scores[arm], errors, arm_cost = run_arm(CASES / name, arm, out, args)
+            scores[arm], arm_cost = run_arm(name, arm, plugins[name, arm], args)
             cost += arm_cost
-            if errors:
-                ok = False
-                print(f"{name} {arm}: run errors: {errors}")
         line = "  ".join(f"{arm}={scores[arm]}" for arm in arms)
         if args.arm == "both":
             passed = verdict(scores["current"], scores["ablated"])
