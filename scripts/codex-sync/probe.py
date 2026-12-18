@@ -74,10 +74,13 @@ def run():
         repo, home, project = workspace / 'repo', workspace / 'user', workspace / 'project'
         repo.mkdir(); home.mkdir(); project.mkdir()
         entries = generate.tracked(generate.ROOT)
-        for name in manifest['inputs']:
+        script = 'claude/hooks/herdr-session-status.py'
+        for name in [*manifest['inputs'], install.HERDR, script]:
             path = repo / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(generate.read(generate.ROOT, name, entries))
+            if entries[name] == '100755':
+                path.chmod(0o755)
         generate.git(repo, 'init', '-q', '-b', 'main')
         generate.git(repo, 'config', 'user.name', 'Sync fixture')
         generate.git(repo, 'config', 'user.email', 'sync@example.invalid')
@@ -92,6 +95,9 @@ def run():
                 path = home / source
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text('Disposable reference fixture; no real connector identifiers.\n')
+        link = home / ('.' + script)
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(repo / script)
         state = home / '.codex'
         state.mkdir()
         (state / 'AGENTS.md').write_text('# Local fixture instructions\nPreserve this suffix.\n')
@@ -103,7 +109,9 @@ def run():
         hook_before = hook.read_bytes()
         install.apply(install.plan(repo, home))
         check('native_config_unchanged', (state / 'config.toml').read_text() == config)
-        check('native_hook_definition_unchanged', hook.read_bytes() == hook_before)
+        installed = hook.read_bytes()
+        check('native_hook_definition_unchanged', json.loads(installed)['hooks']['PreToolUse'] ==
+              json.loads(hook_before)['hooks']['PreToolUse'])
         check('local_instructions_preserved_last', (state / 'AGENTS.md').read_text().endswith('Preserve this suffix.\n'))
         rpc = Rpc(state, project)
         try:
@@ -119,14 +127,16 @@ def run():
             check('no_skill_parse_errors', not listed['errors'])
             hooks = rpc.call('hooks/list', {'cwds': [str(project)]})['data'][0]
             own_hooks = [p for p in hooks['hooks'] if p['sourcePath'] == str(hook)]
-            check('new_hook_remains_untrusted', len(own_hooks) == 1 and own_hooks[0]['trustStatus'] == 'untrusted')
-            hook.write_bytes(hook_before.replace(b'printf codex-sync-probe', b'printf changed-codex-sync-probe'))
+            check('new_hook_remains_untrusted', len(own_hooks) == 4 and
+                  all(p['trustStatus'] == 'untrusted' for p in own_hooks))
+            original, = [p for p in own_hooks if p['command'] == 'printf codex-sync-probe']
+            hook.write_bytes(installed.replace(b'printf codex-sync-probe', b'printf changed-codex-sync-probe'))
             changed = rpc.call('hooks/list', {'cwds': [str(project)]})['data'][0]
-            changed_hooks = [p for p in changed['hooks'] if p['sourcePath'] == str(hook)]
+            changed_hooks = [p for p in changed['hooks'] if p['key'] == original['key']]
             check('changed_hook_does_not_gain_trust', len(changed_hooks) == 1 and
                   changed_hooks[0]['trustStatus'] in ('untrusted', 'modified') and
-                  changed_hooks[0]['currentHash'] != own_hooks[0]['currentHash'])
-            hook.write_bytes(hook_before)
+                  changed_hooks[0]['currentHash'] != original['currentHash'])
+            hook.write_bytes(installed)
             started = rpc.call('thread/start', {'cwd': str(project), 'ephemeral': True,
                                                'sandbox': 'read-only', 'approvalPolicy': 'never'})
             check('new_thread_loads_installed_agents', str(state / 'AGENTS.md') in started['instructionSources'])
@@ -135,6 +145,7 @@ def run():
         finally:
             rpc.close()
         install.restore(home)
+        check('restore_preserves_native_hooks', hook.read_bytes() == hook_before)
         check('restore_preserves_original_instructions', (state / 'AGENTS.md').read_text() == '# Local fixture instructions\nPreserve this suffix.\n')
     report['result'] = 'passed'
     return report

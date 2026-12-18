@@ -361,6 +361,97 @@ class SyncTest(RepositoryCase):
         self.assertFalse(any(p.startswith('skills/demo/') for p in out))
         self.assertNotIn(b'Host note.', b''.join(out.values()))
 
+    def herdr_fixture(self):
+        for name in ('codex/herdr-hooks.json', 'claude/hooks/herdr-session-status.py',
+                     'scripts/codex-sync/generate.py', 'scripts/codex-sync/install.py',
+                     'scripts/codex-sync/python-runtime.sh', 'install.sh', 'symlink-manifest.sh'):
+            self.put(name, (ROOT / name).read_text())
+        shutil.copytree(ROOT / 'codex/rules', self.root / 'codex/rules')
+        self.merged()
+        return self.home / '.codex/hooks.json'
+
+    def test_full_install_bootstraps_herdr_and_shared_instructions(self):
+        hooks = self.herdr_fixture()
+        script = """
+            source ./install.sh
+            brew() { :; }
+            bootstrap_neovim() { :; }
+            setup_vscode() { :; }
+            setup_agent_skills() { :; }
+            herdr() {
+                case "$*" in
+                    "integration status") echo "codex: not installed" ;;
+                    "integration install codex") touch "$HOME/codex-called" ;;
+                esac
+            }
+            setup_cli_tools() { :; }
+            setup_headroom() { :; }
+            setup_launchd() { :; }
+            setup_macos
+        """
+        def setup():
+            return subprocess.run(['bash', '-c', script], cwd=self.root, env=dict(os.environ, HOME=str(self.home)),
+                                  capture_output=True)
+        result = setup()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        marker = self.home / 'codex-called'
+        self.assertTrue(marker.is_file())
+        self.assertTrue((self.home / '.claude/hooks/herdr-session-status.py').is_file())
+        self.assertTrue((self.home / '.codex/AGENTS.md').is_file())
+        self.assertEqual(json.loads(hooks.read_bytes()), json.loads((ROOT / 'codex/herdr-hooks.json').read_bytes()))
+        self.assertEqual(install.plan(self.root, self.home)['changes'], [])
+        install.uninstall(self.home)
+        self.assertFalse(hooks.exists())
+
+        marker.unlink()
+        hooks.write_text('{"hooks":{},"hooks":{}}')
+        self.assertNotEqual(setup().returncode, 0)
+        self.assertFalse(marker.exists())
+        hooks.unlink()
+        (hooks.parent / 'config.toml').write_text('[features]\nhooks = false\n')
+        self.assertEqual(setup().returncode, 0)
+        self.assertFalse(marker.exists())
+        self.assertFalse(hooks.exists())
+
+    def test_herdr_keeps_preexisting_hooks_and_rejects_unsafe_files(self):
+        hooks = self.herdr_fixture()
+        self.assertNotIn('.codex/hooks.json', install.plan(self.root, self.home)['changes'])
+        script = 'claude/hooks/herdr-session-status.py'
+        link = self.home / ('.' + script)
+        link.parent.mkdir(parents=True)
+        link.symlink_to(self.root / script)
+        hooks.parent.mkdir()
+        hooks.symlink_to(self.home / 'other')
+        with self.assertRaises(ValueError):
+            install.plan(self.root, self.home)
+        hooks.unlink()
+        for malformed in ('{', '{"hooks":null}', '{"hooks":{"Stop":{}}}', '{"hooks":{},"hooks":{}}'):
+            hooks.write_text(malformed)
+            with self.assertRaises(ValueError):
+                install.plan(self.root, self.home)
+            self.assertEqual(hooks.read_text(), malformed)
+
+        groups = json.loads((ROOT / 'codex/herdr-hooks.json').read_bytes())['hooks']
+        local = {'hooks': [{'type': 'command', 'command': 'printf local'}]}
+        existing = {'extra': True, 'hooks': {'SessionStart': [local], 'Stop': groups['Stop']}}
+        hooks.write_text(json.dumps(existing))
+        original = hooks.read_bytes()
+        install.apply(install.plan(self.root, self.home))
+        installed = json.loads(hooks.read_bytes())['hooks']
+        self.assertEqual(installed['SessionStart'], [local, *groups['SessionStart']])
+        self.assertEqual(installed['Stop'], groups['Stop'])
+        self.assertEqual(install.plan(self.root, self.home)['changes'], [])
+        install.restore(self.home)
+        self.assertEqual(hooks.read_bytes(), original)
+        install.apply(install.plan(self.root, self.home))
+        updated = json.loads(hooks.read_bytes())
+        updated['hooks']['UserPromptSubmit'].append(local)
+        hooks.write_text(json.dumps(updated))
+        self.assertEqual(install.plan(self.root, self.home)['changes'], [])
+        install.uninstall(self.home)
+        existing['hooks']['UserPromptSubmit'] = [local]
+        self.assertEqual(json.loads(hooks.read_bytes()), existing)
+
     def test_install_preserves_local_suffix_and_protected_files_then_restores(self):
         self.merged()
         codex = self.home / '.codex'

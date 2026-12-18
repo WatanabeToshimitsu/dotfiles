@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/WatanabeToshimitsu/dotfiles/actions/workflows/ci.yml/badge.svg)](https://github.com/WatanabeToshimitsu/dotfiles/actions/workflows/ci.yml)
 
-個人の開発環境と、AI エージェント（Claude Code・Codex）の設定をまとめたリポジトリです。macOS を主な対象にしていますが、Linux や WSL2 でも動きます。
+個人の開発環境と Claude Code・Codex の設定です。macOS、Linux、WSL2 に対応します。
 
 ## インストール
 
@@ -14,12 +14,12 @@ bash install.sh
 
 端末ごとの設定や秘密情報は `~/.zshrc.local` に書きます。このファイルは Git で管理しません。1Password から生成する場合は `dotfiles-secrets.sh` を実行してください。
 
+Herdr または Codex があれば連携を自動登録します。各 PC で Codex の `/hooks` から3件を確認・承認してください。
+
 ## 全体像
 
-最低限、次のことを知っていれば使えます。
-
 - 設定ファイルはシンボリックリンクでホームに置かれる。リポジトリ側を編集すれば、そのまま反映される（`~/.claude/` も同じ）
-- AI エージェントの設定の正本は `claude/` にある
+- エージェント設定の正本は `claude/` にある
   - `claude/CLAUDE.md`: 毎回読み込まれる共通ルール
   - `claude/skills/`: 作業手順
   - `claude/hooks/`: 危険な操作を止めるチェック
