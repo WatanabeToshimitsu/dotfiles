@@ -30,8 +30,14 @@ response to `Stop`. For example:
 Ask the agent to end ordinary replies with these two lines. Use a short,
 stable goal, the current step, and one concrete action. Reserve `なし` for
 no action and start the step with `完了` only when the goal is complete.
-A fixed-format reply without these lines shows `応答済み`. The hook never
-asks the model to retry.
+For a missing or malformed footer the hook requests one correction when
+the runtime sends `stop_hook_active: false`. [Claude Code](https://code.claude.com/docs/en/hooks#stop)
+and [Codex](https://learn.chatgpt.com/docs/hooks#stop) use `Stop` with `block`. Gemini uses
+[`AfterAgent` with `deny`](https://geminicli.com/docs/hooks/reference/#afteragent).
+Pass `stop_hook_active: true` on the continuation, including a continuation
+requested by another hook. Omit the flag if the adapter cannot track retries.
+Empty replies, JSON and fenced code skip the correction. An unrecognized
+reply without a retry shows `応答済み` and never marks the goal complete.
 
 A pending action takes priority in a shared Space. The agent picker shows
 each pane's status. Single-pane automatic names survive server restarts

@@ -83,10 +83,25 @@ def sidebar_rows(text):
     return rows + [""] * (3 - len(rows))
 
 
-def footer(reply):
-    reply = reply.rstrip()
+def reply_text(data):
+    reply = (data.get("last_assistant_message") or data.get("prompt_response") or "").strip()
     if reply.endswith("</oai-mem-citation>"):
         reply = reply.rpartition("\n<oai-mem-citation>")[0].rstrip()
+    return reply
+
+
+def can_retry(reply):
+    # A status suffix would break a machine-readable answer.
+    if not reply or (reply.startswith("```") and reply.endswith("```")):
+        return False
+    try:
+        json.loads(reply)
+    except json.JSONDecodeError:
+        return True
+    return False
+
+
+def footer(reply):
     # Some clients append one short closing note after a separately fenced footer.
     body, _, note = reply.rpartition("\n\n")
     if body.endswith("\n```") and "\n" not in note and len(note) <= 160:
@@ -158,11 +173,7 @@ def main():
     if os.environ.get("HERDR_ENV") != "1" or not inherited or data.get("agent_id"):
         return
     event = data.get("hook_event_name")
-    if event in ("SessionStart", "UserPromptSubmit", "BeforeAgent"):
-        tokens = EMPTY.copy()
-    elif event in ("Stop", "AfterAgent"):
-        tokens = footer(data.get("last_assistant_message") or data.get("prompt_response") or "")
-    else:
+    if event not in ("SessionStart", "UserPromptSubmit", "BeforeAgent", "Stop", "AfterAgent"):
         return
     session = data.get("session_id")
     pane = target_pane(inherited, session)
@@ -172,7 +183,20 @@ def main():
         pane = target_pane(inherited, session)
     if not pane:
         return
-    if event == "BeforeAgent":
+    tokens = EMPTY.copy()
+    if event in ("Stop", "AfterAgent"):
+        reply = reply_text(data)
+        tokens = footer(reply)
+        # Only a runtime that explicitly identifies the first stop can bound a retry.
+        if not tokens["goal"] and data.get("stop_hook_active") is False and can_retry(reply):
+            if event == "AfterAgent":
+                decision, action = "deny", "Keep the original answer and fix only its status footer."
+            else:
+                decision, action = "block", "Reply with only the two missing status lines."
+            reason = f"Do not use tools or redo the work. {action}\n{FOOTER_HINT}"
+            print(json.dumps({"decision": decision, "reason": reason}))
+            return
+    elif event == "BeforeAgent":
         print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": FOOTER_HINT}}))
     cwd = data.get("cwd") or pane.get("cwd") or ""
     tokens["project"] = project(cwd)

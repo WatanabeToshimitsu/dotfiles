@@ -65,7 +65,7 @@ class HerdrSessionStatusTest(unittest.TestCase):
             "FAKE_HERDR_LOG": str(self.log),
         }
 
-    def run_hook(self, reply=REPLY, label="dotfiles", tokens=None, pane_count=1, command=None, **payload):
+    def run_hook(self, reply=REPLY, label="dotfiles", tokens=None, pane_count=1, command=None, retry=None, **payload):
         self.env["FAKE_HERDR_WORKSPACE"] = json.dumps(
             {"label": label, "pane_count": pane_count, "tokens": tokens or {}}
         )
@@ -79,7 +79,12 @@ class HerdrSessionStatusTest(unittest.TestCase):
             text=True,
             check=False,
         )
-        if payload.get("hook_event_name") == "BeforeAgent":
+        if retry:
+            decision = json.loads(result.stdout)
+            self.assertEqual(decision["decision"], retry)
+            self.assertIn("目的:", decision["reason"])
+            self.assertIn("ユーザーのタスク:", decision["reason"])
+        elif payload.get("hook_event_name") == "BeforeAgent":
             context = json.loads(result.stdout)["hookSpecificOutput"]
             self.assertEqual(context["hookEventName"], "BeforeAgent")
             self.assertIn("ユーザーのタスク:", context["additionalContext"])
@@ -164,7 +169,7 @@ class HerdrSessionStatusTest(unittest.TestCase):
 
     def test_reads_status_before_a_trailing_codex_memory_citation(self) -> None:
         citation = "\n\n<oai-mem-citation>\n<citation_entries>\nprivate\n</citation_entries>\n</oai-mem-citation>\n"
-        calls = self.run_hook(REPLY + citation)
+        calls = self.run_hook(REPLY + citation, stop_hook_active=False)
 
         self.assertEqual(self.renames(calls), [["workspace", "rename", "w1", "状態表示 herdr"]])
         self.assertEqual(self.status(calls)["task"], "PR の差分を見て、マージし")
@@ -176,6 +181,31 @@ class HerdrSessionStatusTest(unittest.TestCase):
 
     def test_does_not_claim_completion_without_a_footer(self) -> None:
         self.assert_neutral("了解です。")
+
+    def test_missing_footer_requests_only_one_correction(self):
+        for event, field, decision in (("Stop", "last_assistant_message", "block"),
+                                       ("AfterAgent", "prompt_response", "deny")):
+            with self.subTest(event=event):
+                data = {"hook_event_name": event, field: "調査しました。"}
+                calls = self.run_hook(None, retry=decision, stop_hook_active=False, **data)
+                self.assertFalse(any(c[1] in ("report-metadata", "rename") for c in calls))
+                self.log.unlink()
+                calls = self.run_hook(None, stop_hook_active=True, **data)
+                self.assertEqual(self.status(calls, ("workspace", "w1"))["now"], "応答済み")
+                self.assertFalse(self.renames(calls))
+                self.log.unlink()
+
+    def test_accepts_a_corrected_footer(self):
+        calls = self.run_hook("目的: 調査 ─ いま: 完了\nユーザーのタスク: なし", stop_hook_active=True)
+        self.assertEqual(self.status(calls, ("workspace", "w1"))["done"], "✓")
+        self.assertEqual(self.renames(calls), [["workspace", "rename", "w1", "調査"]])
+
+    def test_does_not_request_a_retry_for_structured_or_empty_responses(self):
+        for reply in ('{"ok":true}', "```python\nprint(1)\n```", None):
+            with self.subTest(reply=reply):
+                calls = self.run_hook(reply, stop_hook_active=False)
+                self.assertEqual(self.status(calls)["now"], "応答済み")
+                self.log.unlink()
 
     def test_ignores_an_incomplete_footer(self) -> None:
         self.assert_neutral("目的: 状態表示 herdr ─ いま: レビュー待ち")
@@ -396,9 +426,11 @@ class HerdrSessionStatusTest(unittest.TestCase):
         del self.env["HERDR_ENV"]
 
         self.assertEqual(self.run_hook(), [])
+        self.assertEqual(self.run_hook("調査しました。", stop_hook_active=False), [])
 
     def test_does_nothing_when_a_subagent_stops(self) -> None:
         self.assertEqual(self.run_hook(agent_id="agent-1"), [])
+        self.assertEqual(self.run_hook("調査しました。", stop_hook_active=False, agent_id="agent-1"), [])
 
     def test_a_failing_herdr_does_not_fail_the_stop(self) -> None:
         self.env["FAKE_HERDR_EXIT"] = "1"
