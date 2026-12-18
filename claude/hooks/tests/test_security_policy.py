@@ -135,8 +135,16 @@ class SecurityPolicyTest(unittest.TestCase):
             "Bash(git switch --discard-changes*)",
             "Bash(git reset --hard*)",
             "Bash(git clean -f*)",
+            "Bash(git push -d *)",
+            "Bash(git push * -d *)",
         ):
             self.assertIn(rule, deny_rules)
+
+    def test_auto_mode_keeps_defaults_and_hard_denies_remote_destruction(self) -> None:
+        auto_mode = self.settings["autoMode"]
+        for section in ("allow", "environment", "hard_deny"):
+            self.assertIn("$defaults", auto_mode[section])
+        self.assertTrue(any(rule.startswith("Remote Git History Destruction:") for rule in auto_mode["hard_deny"]))
 
     def test_incomplete_deny_parser_is_not_wired(self) -> None:
         self.assertFalse(DENY_CHECK.exists())
