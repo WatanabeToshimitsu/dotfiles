@@ -1,10 +1,12 @@
 import json
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "claude/skills/review-ml-results/scripts/resume.py"
@@ -155,6 +157,34 @@ class ResumeTest(unittest.TestCase):
                 self.run_step(self.cmd + [status], success=False)
                 self.assertIn("reuse", self.run_step())
                 self.assertFalse((run / "result.ml-run.json").exists())
+
+    def test_reuse_reads_the_output_from_the_same_directory_as_the_receipt(self):
+        self.cmd[3] = "latest/result"
+        self.code.write_text("from pathlib import Path\nPath('latest/result').write_text('original')\n")
+        for name in ("a", "b"):
+            (self.root / name).mkdir()
+        latest = self.root / "latest"
+        latest.symlink_to("a")
+        self.run_step()
+        (self.root / "a/result").write_text("changed")
+        (self.root / "b/result").write_text("original")
+        main = runpy.run_path(str(SCRIPT))["main"]
+        read_output = main.__globals__["output_hash"]
+
+        def read_while_switched(*args):
+            latest.unlink()
+            latest.symlink_to("b")
+            try:
+                return read_output(*args)
+            finally:
+                latest.unlink()
+                latest.symlink_to("a")
+
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.root)
+        with patch.object(sys, "argv", self.cmd[1:]), patch.dict(main.__globals__, output_hash=read_while_switched):
+            with self.assertRaisesRegex(SystemExit, "changed: output"):
+                main()
 
     def test_cleanup_follows_the_reserved_directory_when_renamed(self):
         self.cmd[3] = "run/result"

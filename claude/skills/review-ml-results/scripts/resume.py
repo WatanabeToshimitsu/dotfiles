@@ -1,11 +1,11 @@
 """Guard one single-output experiment step on a local filesystem."""
 
 import argparse
-from functools import partial
 import hashlib
 import json
 import os
 from pathlib import Path
+import stat
 import subprocess
 import sys
 
@@ -14,20 +14,20 @@ def digest(value):
     return hashlib.sha256(json.dumps(value).encode()).hexdigest()
 
 
-def file_hash(path):
-    if not path.is_file():
-        raise ValueError("missing or non-regular input or output")
+def file_hash(stream):
     result = hashlib.sha256()
-    with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            result.update(block)
+    for block in iter(lambda: stream.read(1024 * 1024), b""):
+        result.update(block)
     return result.hexdigest()
 
 
 def input_hash(path):
     try:
         target = path.resolve(strict=True)
-        contents = file_hash(path)
+        if not path.is_file():
+            raise ValueError("missing or non-regular input")
+        with path.open("rb") as stream:
+            contents = file_hash(stream)
     except (OSError, RuntimeError):
         raise ValueError("cannot resolve or read input") from None
     return digest([str(path), str(target), contents])
@@ -41,15 +41,16 @@ def signature(args):
     }
 
 
-def output_hash(path):
-    if path.is_symlink() or not path.is_file() or not path.stat().st_size:
-        raise ValueError("expected a nonempty regular output")
-    return file_hash(path)
+def output_hash(name, opener):
+    with open(name, "rb", opener=opener) as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or not info.st_size:
+            raise ValueError("expected a nonempty regular output")
+        return file_hash(stream)
 
 
 def run(args):
-    # Keep reservation and cleanup in the same directory across renames and link changes.
-    # Opening a known file only needs search access to its parent.
+    # Pin the directory across link changes without requiring permission to list it.
     access = getattr(os, "O_SEARCH", getattr(os, "O_PATH", os.O_RDONLY))
     directory = os.open(args.output.parent, access | os.O_DIRECTORY)
     try:
@@ -61,19 +62,30 @@ def run(args):
 def run_step(args, directory):
     output = args.output
 
+    def open_here(name, flags):
+        return os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o666, dir_fd=directory)
+
+    def exists(name):
+        try:
+            os.stat(name, dir_fd=directory, follow_symlinks=False)
+            return True
+        except FileNotFoundError:
+            return False
+
     def check_directory():
         if not os.path.samefile(output.parent, directory):
             raise ValueError("output directory changed during the step")
 
-    receipt = output.with_name(output.name + ".ml-run.json")
-    if os.path.lexists(receipt):
-        if receipt.is_symlink() or not receipt.is_file():
-            raise ValueError("invalid receipt")
-        try:
-            saved = json.loads(receipt.read_bytes())
-        except ValueError:
-            raise ValueError("step in progress or incomplete receipt") from None
-        current = {**signature(args), "output": output_hash(output)}
+    receipt = output.name + ".ml-run.json"
+    if exists(receipt):
+        with open(receipt, "rb", opener=open_here) as record:
+            if not stat.S_ISREG(os.fstat(record.fileno()).st_mode):
+                raise ValueError("invalid receipt")
+            try:
+                saved = json.load(record)
+            except ValueError:
+                raise ValueError("step in progress or incomplete receipt") from None
+        current = {**signature(args), "output": output_hash(output.name, open_here)}
         if saved != current:
             if not isinstance(saved, dict) or saved.keys() != current.keys():
                 raise ValueError("invalid receipt")
@@ -84,22 +96,22 @@ def run_step(args, directory):
         return
 
     # Exclusive creation reserves this output even before the child writes it.
-    with open(receipt.name, "x", opener=partial(os.open, dir_fd=directory)) as record:
+    with open(receipt, "x", opener=open_here) as record:
         try:
-            if os.path.lexists(output):
+            if exists(output.name):
                 raise ValueError("existing output has no verified receipt")
             before = signature(args)
             check_directory()
             if subprocess.run(args.command).returncode:
                 raise ValueError("step failed")
-            result = output_hash(output)
+            result = output_hash(output.name, open_here)
             if signature(args) != before:
                 raise ValueError("inputs changed during the step")
             check_directory()
             json.dump({**before, "output": result}, record)
             record.flush()
         except BaseException:
-            os.unlink(receipt.name, dir_fd=directory)
+            os.unlink(receipt, dir_fd=directory)
             raise
 
 
