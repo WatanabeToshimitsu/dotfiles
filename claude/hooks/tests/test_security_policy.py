@@ -15,6 +15,9 @@ class SecurityPolicyTest(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.settings = json.loads(SETTINGS.read_text())
 
+    def test_default_settings_leave_sandbox_to_each_project(self) -> None:
+        self.assertNotIn("sandbox", self.settings)
+
     def test_named_agents_run_as_subagents_not_lingering_teammates(self) -> None:
         self.assertEqual(
             self.settings["env"]["CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS"], "0"
