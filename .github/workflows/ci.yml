@@ -80,6 +80,9 @@ jobs:
   test-weakening:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -88,7 +91,32 @@ jobs:
       - name: Warn about removed tests, assertions, and added skips
         env:
           BASE_REF: ${{ github.base_ref }}
-        run: python3 scripts/test-weakening.py "origin/$BASE_REF" HEAD --github
+        run: |
+          python3 scripts/test-weakening.py "origin/$BASE_REF" HEAD --github
+          python3 scripts/test-weakening.py "origin/$BASE_REF" HEAD > "$RUNNER_TEMP/findings.txt"
+      - name: Keep one pull request comment with the findings
+        # A fork's token is read-only, so the comment fails there; the warnings above still show.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          marker='<!-- test-weakening -->'
+          body="$RUNNER_TEMP/comment.md"
+          if [ -s "$RUNNER_TEMP/findings.txt" ]; then
+            { echo "$marker"; echo 'テストを弱めた可能性のある変更があります。意図したものか確かめてください。'; echo
+              echo '~~~text'; cat "$RUNNER_TEMP/findings.txt"; echo '~~~'; } > "$body"
+          else
+            { echo "$marker"; echo '最新の push では、テストを弱める変更は見つかりませんでした。'; } > "$body"
+          fi
+          id=$(gh api "repos/$REPO/issues/$PR_NUMBER/comments" --paginate \
+            --jq "[.[] | select(.body | startswith(\"$marker\")) | .id][0] // empty" | head -n 1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F "body=@$body" > /dev/null
+          elif [ -s "$RUNNER_TEMP/findings.txt" ]; then
+            gh pr comment "$PR_NUMBER" --repo "$REPO" --body-file "$body"
+          fi
 
   secret-scan:
     runs-on: ubuntu-latest
