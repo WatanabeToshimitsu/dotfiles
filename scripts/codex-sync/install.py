@@ -21,6 +21,8 @@ import generate
 
 BASE = '.codex/dotfiles-sync'
 STATE = BASE + '/state.json'
+HOOKS = '.codex/hooks.json'
+HERDR = 'codex/herdr-hooks.json'
 BEGIN = '<!-- BEGIN dotfiles Claude sync -->'
 END = '<!-- END dotfiles Claude sync -->'
 
@@ -90,11 +92,7 @@ def merge_block(existing, block, state):
     return block + '\n\n' + existing
 
 
-def disabled_skills(home):
-    config_path = home / '.codex/config.toml'
-    if not config_path.exists():
-        return set()
-    config = tomllib.loads(config_path.read_text())
+def disabled_skills(config):
     disabled = set()
     for entry in config.get('skills', {}).get('config', []):
         if entry.get('enabled') is False and isinstance(entry.get('path'), str):
@@ -152,7 +150,64 @@ def verify_snapshot(home, state):
             raise ValueError('machine-local reference link was changed')
 
 
-def plan(root, home):
+def unique_keys(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError('duplicate JSON key in hooks.json')
+    return result
+
+
+def herdr_hooks(home, state, wanted, operations):
+    """Manage only groups we appended. Keep native hook order and trust intact."""
+    before = capture(target(home, HOOKS))
+    if before['kind'] not in ('absent', 'file'):
+        raise ValueError('hooks.json must be a regular file')
+    doc = json.loads(base64.b64decode(before['data']), object_pairs_hook=unique_keys) if 'data' in before else {}
+    if not isinstance(doc, dict) or not isinstance(doc.get('hooks', {}), dict):
+        raise ValueError('invalid hooks.json')
+    hooks = doc.setdefault('hooks', {})
+    owned = state.get('herdr', {})
+    added = {}
+    changed = False
+    for event in sorted(owned.keys() | wanted.keys()):
+        groups = hooks.get(event, [])
+        if not isinstance(groups, list):
+            raise ValueError(f'invalid {event} groups in hooks.json')
+        previous = owned.get(event)
+        desired = wanted.get(event, [])
+        if previous and previous in groups:
+            index = groups.index(previous)
+            if not desired:
+                groups.pop(index)
+                if not groups:
+                    del hooks[event]
+                changed = True
+                continue
+            group, = desired
+            if previous != group:
+                groups[index] = group
+                changed = True
+            added[event] = group
+        elif desired:
+            group, = desired
+            if group in groups:
+                continue
+            if any('herdr-session-status.py' in json.dumps(item) for item in groups):
+                raise ValueError(f'review conflicting Herdr hook for {event} in hooks.json')
+            hooks.setdefault(event, []).append(group)
+            added[event] = group
+            changed = True
+    absent = state.get('hooks_was_absent', before['kind'] == 'absent')
+    if changed:
+        after = {'kind': 'absent'}
+        if hooks or len(doc) > 1 or not absent:
+            data = (json.dumps(doc, indent=2, ensure_ascii=False, allow_nan=False) + '\n').encode()
+            after = file_value(data, before.get('mode', 0o600))
+        operations.append({'path': HOOKS, 'before': before, 'after': after})
+    return {'herdr': added, 'hooks_was_absent': absent} if added else {}
+
+
+def plan(root, home, *, preflight=False):
     root, home = root.resolve(), home.resolve()
     head = generate.git(root, 'rev-parse', 'HEAD').decode().strip()
     branch = generate.git(root, 'branch', '--show-current').decode().strip()
@@ -182,7 +237,10 @@ def plan(root, home):
     current = home / BASE / 'current'
     if target(home, BASE + '/snapshots').is_symlink():
         raise ValueError('snapshot directory collision')
-    disabled = disabled_skills(home)
+    config_path = home / '.codex/config.toml'
+    config = tomllib.loads(config_path.read_text()) if config_path.exists() else {}
+    enabled = config.get('features', {}).get('hooks') is not False
+    disabled = disabled_skills(config)
     skipped = {s: 'disabled in native Codex settings' for s in manifest['skills'] if s in disabled}
     dependencies = {}
     for skill, references in manifest['local_dependencies'].items():
@@ -223,6 +281,16 @@ def plan(root, home):
                  'links': links, 'block': block, 'skills': manifest['skills'], 'skipped': skipped,
                  'dependencies': dependencies,
                  'agents_was_absent': state['agents_was_absent'] if state else prior_agents['kind'] == 'absent'}
+    script = 'claude/hooks/herdr-session-status.py'
+    linked = home / ('.' + script)
+    if not enabled:
+        if state and state.get('herdr'):
+            new_state.update(herdr=state['herdr'], hooks_was_absent=state['hooks_was_absent'])
+    elif HERDR in entries and (preflight or (linked.is_file() and linked.resolve() == root / script)):
+        wanted = json.loads(generate.read(root, HERDR, entries, head))['hooks']
+        new_state.update(herdr_hooks(home, state or {}, wanted, operations))
+    elif state and state.get('herdr'):
+        raise ValueError('missing Herdr script or definition; restore the dotfiles link before syncing')
     # Unrelated commits do not change the installed configuration or need a backup.
     if state and not operations and 'commit' in state:
         unchanged = file_value(generate.json_bytes(dict(new_state, commit=state['commit'])))
@@ -233,7 +301,7 @@ def plan(root, home):
         if op['before']['kind'] == 'directory':
             raise ValueError(f'directory collision: {op["path"]}')
     return {'home': str(home), 'snapshot': str(snapshot), 'files': output, 'dependencies': dependencies,
-            'ops': operations, 'changes': [o['path'] for o in operations], 'skipped': skipped}
+            'ops': operations, 'changes': [o['path'] for o in operations], 'skipped': skipped, 'hooks_enabled': enabled}
 
 
 def replace(path, value):
@@ -342,7 +410,7 @@ def restore(home, dry_run=False):
     operations = []
     for op in reversed(document['ops']):
         name = op['path']
-        if name not in (STATE, BASE + '/current', '.codex/AGENTS.md') and not re.fullmatch(r'\.agents/skills/[a-z0-9-]+', name):
+        if name not in (STATE, BASE + '/current', '.codex/AGENTS.md', HOOKS) and not re.fullmatch(r'\.agents/skills/[a-z0-9-]+', name):
             raise ValueError('unsafe backup path')
         if capture(target(home, name)) != op['after']:
             raise ValueError(f'changed since backup; restore manually: {name}')
@@ -374,6 +442,8 @@ def uninstall(home, dry_run=False):
             operations.append({'path': '.codex/AGENTS.md', 'before': before, 'after': after})
         elif BEGIN in text or END in text:
             raise ValueError('managed instructions were edited; leaving installation unchanged')
+    if state.get('herdr'):
+        herdr_hooks(home, state, {}, operations)
     operations.append({'path': STATE, 'before': state_before, 'after': {'kind': 'absent'}})
     if not dry_run:
         with locked(home):
@@ -383,12 +453,16 @@ def uninstall(home, dry_run=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=('apply', 'check', 'restore', 'uninstall'))
+    parser.add_argument('command', choices=('apply', 'check', 'restore', 'uninstall', 'preflight'))
     parser.add_argument('--root', type=Path, default=generate.ROOT)
     parser.add_argument('--home', type=Path, default=Path.home())
     parser.add_argument('--dry-run', action='store_true')
     args = parser.parse_args()
     try:
+        if args.command == 'preflight':
+            prepared = plan(args.root, args.home, preflight=True)
+            print('enabled' if prepared['hooks_enabled'] else 'disabled')
+            return 0
         if args.command in ('apply', 'check'):
             prepared = plan(args.root, args.home)
             for path in prepared['changes']:
@@ -401,6 +475,8 @@ def main():
                 backup = apply(prepared)
                 if backup:
                     print('Applied merged snapshot. Backup: ' + str(backup))
+                if HOOKS in prepared['changes']:
+                    print('Review the three Herdr commands in Codex /hooks before starting a new session.')
         else:
             for path in globals()[args.command](args.home, args.dry_run):
                 print(args.command + ' ' + path)
