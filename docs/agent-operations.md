@@ -7,7 +7,7 @@ Claude Code・Codexの状態確認と、使い方を調整するときの手順�
 - [エージェント環境の診断](#agent-diagnostics)
 - [Claudeのツール出力の圧縮](#claude-tool-output-compaction)
 - [Headroomによる応答量の調整](#headroom-proxy)
-- [ClaudeのBash sandbox](#claude-bash-sandbox-canary)
+- [ClaudeのBash sandbox](#claude-bash-sandbox)
 - [Auto Memoryと共通ルールへの反映](#claude-auto-memory)
 - [TypeScriptの言語サーバー](#typescript-lsp)
 - [定期実行をエージェントに依頼する](#loop-contracts)
@@ -77,20 +77,11 @@ Claudeの履歴がたまったら、以下のコマンドで好みの応答の�
 headroom learn --verbosity --apply --all
 ```
 
-<a id="claude-bash-sandbox-canary"></a>
+<a id="claude-bash-sandbox"></a>
 
 ## ClaudeのBash sandbox
 
-通常の`claude`は、操作の許可判定を自動化するAutoモードで動きます。ファイルやネットワークへのアクセスをOS側でも制限したい場合は、macOS向けの試行環境`claude-sandbox`を利用できます。
-
-以下のコマンドで、設定の確認とsandbox付きの起動ができます。
-
-```bash
-claude-sandbox --check
-claude-sandbox
-```
-
-使えるコマンドや通信先に制限があるため、利用前に[Sandbox Canaryの対象範囲と制約](../claude/SANDBOX.md)を確認してください。
+信頼できるリポジトリでは、通常の`claude`を使います。信頼できるのは、`origin`が自分のアカウントか勤務先のorganizationの下にあり、自分か同僚が書いたコードのものです。第三者のプロジェクトのcloneは、読むだけでも信頼しません。そうしたリポジトリでは、Claude Codeの`/sandbox`でsandboxを有効にしてから作業します。
 
 <a id="claude-auto-memory"></a>
 
