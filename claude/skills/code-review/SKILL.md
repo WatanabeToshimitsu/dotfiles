@@ -11,8 +11,9 @@ Review the coherent final diff after relevant verification has run.
 
 Treat every review request as fresh. Read the current target and recompute
 findings; do not reuse a previous verdict as the result of a new request.
-Use the explicit target in the request or arguments. Otherwise, resolve the PR
-for the current branch using the available GitHub integration or CLI.
+Use the explicit target in the request or arguments, including a local diff
+without a PR. Otherwise, resolve the PR for the current branch using the
+available GitHub integration or CLI.
 Do not ask when current repository state identifies the target. Ask only when
 it remains ambiguous, cannot be determined, or no current-branch PR exists.
 
@@ -27,8 +28,9 @@ Scale depth by risk; high-risk changes receive adversarial focus and a specialis
 only when the domain requires one. Self-checks never replace a required
 independent review.
 
-Do not start a separate review after every edit unless the user explicitly
-requests one. Do not repeat the same exploration in multiple agents.
+Return findings to the lead without starting a nested review. If also
+assigned end-to-end verification, run it and record observations before
+reading the diff. Report any missing verification separately from defects.
 
 ## Review order
 
