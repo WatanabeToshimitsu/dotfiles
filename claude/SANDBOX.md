@@ -14,6 +14,9 @@ because credential protection is unavailable before that version.
 
 ## Choosing the execution boundary
 
+- A trusted repository is one whose `origin` is under your own account or your
+  employer's organizations and whose code you or your colleagues wrote. Clones of
+  third-party projects are not trusted, even read-only.
 - Use normal `claude` for routine work in a trusted repository. Its default
   [Auto mode](https://code.claude.com/docs/en/permission-modes) uses a background
   classifier to reduce prompts, but it is a research preview and is not OS
