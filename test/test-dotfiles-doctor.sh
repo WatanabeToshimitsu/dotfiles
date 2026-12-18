@@ -119,6 +119,46 @@ check_mcp_servers > "$mcp_invalid_output"
 [ "$WARNINGS" -eq 1 ] || fail "invalid MCP config produced $WARNINGS warning(s), expected 1"
 assert_contains "MCP server 'broken' has a configuration error" "$mcp_invalid_output"
 
+# Unused claude.ai connectors wait for authentication on every run; that is not drift.
+run_claude_mcp_list() {
+  printf '%s\n' \
+    'context7: command - ✔ Connected' \
+    'claude.ai Google Calendar: https://calendar.example/mcp - ! Needs authentication' \
+    'claude.ai Asana: https://asana.example/sse - ! Needs authentication'
+}
+
+mcp_auth_output="$TEST_OUTPUT_DIR/mcp-needs-auth"
+WARNINGS=0
+unverified_before=$UNVERIFIED
+check_mcp_servers > "$mcp_auth_output"
+[ "$WARNINGS" -eq 0 ] || fail "MCP servers awaiting authentication produced $WARNINGS warning(s), expected 0"
+[ "$UNVERIFIED" -eq "$unverified_before" ] || fail "MCP servers awaiting authentication were counted as unverified"
+[ "$(grep -c "awaiting authentication" "$mcp_auth_output")" -eq 1 ] || fail "expected one summary line for MCP servers awaiting authentication"
+assert_contains "2 MCP server(s) awaiting authentication (not counted): claude.ai Google Calendar, claude.ai Asana" "$mcp_auth_output"
+assert_contains "1 MCP server(s) connected" "$mcp_auth_output"
+assert_not_contains "unrecognized status" "$mcp_auth_output"
+
+# A server the user added still warns when its authentication lapses.
+run_claude_mcp_list() {
+  printf 'atlassian-http: https://mcp.atlassian.example/v1/mcp (HTTP) - ! Needs authentication\n'
+}
+
+mcp_user_auth_output="$TEST_OUTPUT_DIR/mcp-user-needs-auth"
+WARNINGS=0
+check_mcp_servers > "$mcp_user_auth_output"
+[ "$WARNINGS" -eq 1 ] || fail "user MCP server awaiting authentication produced $WARNINGS warning(s), expected 1"
+assert_not_contains "awaiting authentication (not counted)" "$mcp_user_auth_output"
+
+run_claude_mcp_list() {
+  printf 'odd: command - ? Pending\n'
+}
+
+mcp_unknown_output="$TEST_OUTPUT_DIR/mcp-unknown"
+WARNINGS=0
+check_mcp_servers > "$mcp_unknown_output"
+[ "$WARNINGS" -eq 1 ] || fail "unknown MCP status produced $WARNINGS warning(s), expected 1"
+assert_contains "MCP server 'odd' returned an unrecognized status" "$mcp_unknown_output"
+
 run_claude_mcp_list() {
   printf 'context7: command - ✓ Connected\nserena: command - ✓ Connected\n'
 }

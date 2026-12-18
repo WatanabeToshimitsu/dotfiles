@@ -231,7 +231,7 @@ check_mcp_servers() {
   echo "== Claude MCP servers =="
   local before=$WARNINGS unknown_before=$UNVERIFIED
   local output plain name line status
-  local rows=0 connected=0
+  local rows=0 connected=0 awaiting=0 awaiting_names=""
 
   if ! has_command claude; then
     warn "Claude Code is not installed; next: rerun install.sh"
@@ -244,6 +244,10 @@ check_mcp_servers() {
       [ -n "$name" ] || name="unknown"
       if [[ "$plain" == *Connected* ]]; then
         connected=$((connected + 1))
+      elif [[ "$name" == "claude.ai "* && "$plain" == *"Needs authentication"* ]]; then
+        # Unused claude.ai connectors stay unauthenticated by choice; servers the user added still warn.
+        awaiting=$((awaiting + 1))
+        awaiting_names="${awaiting_names:+$awaiting_names, }$name"
       elif [[ "$plain" == *"command not found"* || "$plain" == *ENOENT* || "$plain" == *Invalid* || "$plain" == *invalid* ]]; then
         warn "MCP server '$name' has a configuration error; next: run claude mcp list and inspect its command"
       elif [[ "$plain" == *Failed* || "$plain" == *Disconnected* || "$plain" == *"Not connected"* ]]; then
@@ -255,8 +259,11 @@ check_mcp_servers() {
 
     if [ "$rows" -eq 0 ]; then
       unverified "Claude MCP check returned no server status; next: run claude mcp list" 1
-    elif [ "$rows" -eq "$connected" ]; then
+    elif [ "$rows" -eq $((connected + awaiting)) ]; then
       info "$connected MCP server(s) connected"
+    fi
+    if [ "$awaiting" -gt 0 ]; then
+      info "$awaiting MCP server(s) awaiting authentication (not counted): $awaiting_names"
     fi
   else
     status=$?
