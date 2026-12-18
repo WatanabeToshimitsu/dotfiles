@@ -3,7 +3,7 @@
     "skills/kintai/scripts/gh_activity.py"
   ],
   "files": {
-    "AGENTS.md": "sha256:8708f36af3cb56b882e5327fc5dd52f4111da57449c857fa866809c9ef63366f",
+    "AGENTS.md": "sha256:9d5c10d45f9767e06cc35ebbf0a400b3877d61d6254d85a94e495d61b49ff304",
     "rules/common/github-actions.md": "sha256:dd83e898d6979615d69c358ea9664bb671ca70ff0e3b781ef48ee7ebf8d921a2",
     "rules/common/hooks.md": "sha256:958560e5c011273127d8088a65e73d010bfcc1a787cb3b97385663b0a8d1a57d",
     "rules/common/security.md": "sha256:1713a293faad361f76947974f68f7e51cc01595d79ddab75eb91cc8b078ed3b4",
@@ -45,7 +45,7 @@
     "skills/ticket/reference.example.md": "sha256:d6293002144cb4fef028510d4efba12ffd8c98a938ffef2c13f01c20f9767d74"
   },
   "inputs": {
-    "claude/CLAUDE.md": "sha256:c2e7d153919596be63b3f47dd2ee634c008a46843a48ed483052f11ca9b00562",
+    "claude/CLAUDE.md": "sha256:bcdb52f996184aa010bb0d500234c70770b0a437301d5a988f0a6c6ce81afa1e",
     "claude/rules/common/github-actions.md": "sha256:dd83e898d6979615d69c358ea9664bb671ca70ff0e3b781ef48ee7ebf8d921a2",
     "claude/rules/common/hooks.md": "sha256:958560e5c011273127d8088a65e73d010bfcc1a787cb3b97385663b0a8d1a57d",
     "claude/rules/common/security.md": "sha256:1713a293faad361f76947974f68f7e51cc01595d79ddab75eb91cc8b078ed3b4",

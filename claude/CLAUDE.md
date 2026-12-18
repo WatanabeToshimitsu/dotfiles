@@ -17,7 +17,7 @@
 - Check PR and issue state with `gh` before reporting, and give full URLs.
 - For browser work, drive the user's own Chrome through Claude in Chrome first, so their logins carry over, despite the agent-browser skill's preference for itself. Exceptions: a high-risk environment follows the [browser login rule](rules/web/browser-login.md), `ticket` keeps `ticket-browser`, and `evidence-video` keeps agent-browser for recording. Otherwise use agent-browser, under the browser login rule, only when Claude in Chrome is unavailable.
 - Close every browser tab you opened.
-- Run long-lived Node processes such as dev servers, watchers, and Storybook with `launchgate run -- <command>`; `agent-browser` already does. Give a dev server its port with `--port <port>`.
+- Run long-lived Node processes such as dev servers, watchers, and Storybook with `launchgate run -- <command>`; `agent-browser` already does. For a fixed-port dev server, put `--port <port>` before `--` so the gate waits for that port; it does not pass the port to the server.
 - Before asking the user to merge a change they will see outside a web UI, such as a terminal sidebar or status line, show it running on their own screen and wait for their look.
 - Before configuring Claude Code, proposing a permission, or writing Claude auto memory, read the relevant section of [Claude configuration and feedback](skills/delivery-workflow/references/claude-maintenance.md).
 - For work spanning several PRs or about an hour or more, read [goals](skills/delivery-workflow/references/goals.md) first.
