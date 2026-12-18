@@ -15,6 +15,8 @@ import unicodedata
 
 # Keep the original source so any agent can clear the previous session in its pane.
 SOURCE = "claude:session-status"
+# Each hook runs in its own process. Leave headroom under the clients' ten-second limit.
+HERDR_DEADLINE = time.monotonic() + 8
 GOAL = re.compile(r"^目的[:：]\s*(.+?)\s+[─—–-]\s+いま[:：]\s*(.+)$")
 TASK = re.compile(r"^ユーザーのタスク[:：]\s*(.+)$")
 # A Spaces status row holds this many columns at the sidebar width .config/herdr/config.toml pins.
@@ -27,11 +29,14 @@ Use なし for no action. Start the step with 完了 only when the goal is compl
 
 
 def herdr(*args):
+    remaining = HERDR_DEADLINE - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError
     result = subprocess.run(
         [os.environ.get("HERDR_BIN_PATH", "herdr"), *args],
         capture_output=True,
         text=True,
-        timeout=1,
+        timeout=min(3, remaining),
         check=True,
     )
     return json.loads(result.stdout)["result"] if result.stdout.strip() else {}
@@ -62,7 +67,10 @@ def target_pane(inherited, session):
 def project(cwd):
     """The repository's name, also from one of its worktrees; the directory name outside git."""
     command = ["git", "-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"]
-    common = subprocess.run(command, capture_output=True, text=True, timeout=1).stdout.strip()
+    try:
+        common = subprocess.run(command, capture_output=True, text=True, timeout=1).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return os.path.basename(cwd)
     # A worktree's own directory is named after its branch, so the shared .git locates the repo.
     # shortcut: a submodule or a bare repository's worktree shows its directory name, read --show-toplevel if they come up
     return os.path.basename(os.path.dirname(common) if os.path.basename(common) == ".git" else cwd)

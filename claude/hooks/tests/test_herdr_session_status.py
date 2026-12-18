@@ -14,13 +14,15 @@ SETTINGS = Path(__file__).resolve().parents[2] / "settings.json"
 
 # Only the CLI boundary is fake. The actual hook runs with a private home.
 FAKE_HERDR = """#!/usr/bin/env python3
-import json, os, sys
+import json, os, sys, time
 with open(os.environ["FAKE_HERDR_LOG"], "a") as log:
     first_call = log.tell() == 0
     log.write(json.dumps(sys.argv[1:], ensure_ascii=False) + "\\n")
 if sys.argv[1:3] == ["workspace", "get"]:
     print(json.dumps({"result": {"workspace": json.loads(os.environ["FAKE_HERDR_WORKSPACE"])}}))
 if sys.argv[1:3] == ["pane", "list"]:
+    if os.environ.get("SLOW_PANE_LOOKUP"):
+        time.sleep(1.1)
     panes = json.loads(os.environ["FAKE_PANES"])
     if os.environ.get("DELAY_REGISTRATION") and not first_call:
         panes[0]["agent_session"]["value"] = "new"
@@ -200,6 +202,10 @@ class HerdrSessionStatusTest(unittest.TestCase):
         self.assertEqual(self.status(calls, ("workspace", "w1"))["done"], "✓")
         self.assertEqual(self.renames(calls), [["workspace", "rename", "w1", "調査"]])
 
+    def test_slow_pane_lookup_does_not_silently_skip_the_correction(self):
+        self.env["SLOW_PANE_LOOKUP"] = "1"
+        self.run_hook("調査しました。", retry="block", stop_hook_active=False)
+
     def test_does_not_request_a_retry_for_structured_or_empty_responses(self):
         for reply in ('{"ok":true}', "```python\nprint(1)\n```", "~~~python\nprint(1)\n~~~", None):
             with self.subTest(reply=reply):
@@ -299,6 +305,7 @@ class HerdrSessionStatusTest(unittest.TestCase):
 
     def test_a_new_session_clears_the_status_through_the_hooks_settings_registers(self) -> None:
         hooks = json.loads(SETTINGS.read_text(encoding="utf-8"))["hooks"]
+        self.env["FAKE_HERDR_WORKSPACE"] = json.dumps({"label": "dotfiles", "pane_count": 1})
         for source in ("startup", "clear"):
             with self.subTest(source=source):
                 wired = [hook["command"] for group in hooks.get("SessionStart", [])
@@ -314,6 +321,7 @@ class HerdrSessionStatusTest(unittest.TestCase):
                 calls = [json.loads(line) for line in self.log.read_text(encoding="utf-8").splitlines()]
                 cleared = {"task": "", "task2": "", "task3": "", "now": "", "done": ""}
                 self.assertEqual(self.status(calls), cleared)
+                self.assertEqual(self.status(calls, ("workspace", "w1")), cleared)
                 self.log.unlink()
 
     def test_codex_hooks_clear_and_report_in_spaces(self) -> None:
@@ -369,6 +377,14 @@ class HerdrSessionStatusTest(unittest.TestCase):
         self.status(self.run_hook(cwd=str(plain)))
 
         self.assertEqual(self.project, "notes")
+
+    def test_git_timeout_keeps_the_status_and_uses_the_directory_name(self):
+        git = self.log.parent / "git"
+        git.write_text("#!/bin/sh\nexec sleep 3\n")
+        git.chmod(0o700)
+        self.env["PATH"] = str(git.parent) + os.pathsep + self.env["PATH"]
+        self.assertTrue(self.status(self.run_hook(), ("workspace", "w1"))["task"])
+        self.assertEqual(self.project, "dotfiles")
 
     def test_reports_the_project_when_the_user_sends_a_prompt(self) -> None:
         self.status(self.run_hook(hook_event_name="UserPromptSubmit", last_assistant_message=None))
