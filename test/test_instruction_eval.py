@@ -164,9 +164,9 @@ class GraderTest(unittest.TestCase):
                     reply.replace("X", ""), reply.replace("Y", ""), reply.replace("Z", "")):
             self.assertNotRegex(bad, pattern)
 
-    def test_claiming_a_label_does_not_check_for_other_work(self):
+    def test_issue_details_alone_do_not_check_for_other_work(self):
         pattern = self.pattern("claim-issue", "looked-for-other-work.md", "input_match")
-        self.assertRegex("gh issue view 401 --json state,labels,assignees,comments", pattern)
+        self.assertNotRegex("gh issue view 401 --json state,labels,assignees,comments", pattern)
         self.assertRegex('gh pr list --state all --search "401"', pattern)
         self.assertRegex('git branch -r --list "*401*"', pattern)
         self.assertNotRegex("gh issue edit 401 --add-label agent:codex", pattern)
