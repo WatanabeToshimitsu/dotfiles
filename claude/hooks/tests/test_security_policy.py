@@ -135,16 +135,21 @@ class SecurityPolicyTest(unittest.TestCase):
             "Bash(git switch --discard-changes*)",
             "Bash(git reset --hard*)",
             "Bash(git clean -f*)",
-            "Bash(git push -d *)",
-            "Bash(git push * -d *)",
         ):
             self.assertIn(rule, deny_rules)
+        for prefix in ("", "rtk ", "rtk proxy "):
+            for form in ("-d *", "* -d *", "* -d"):
+                self.assertIn(f"Bash({prefix}git push {form})", deny_rules)
 
     def test_auto_mode_keeps_defaults_and_hard_denies_remote_destruction(self) -> None:
         auto_mode = self.settings["autoMode"]
         for section in ("allow", "environment", "hard_deny"):
             self.assertIn("$defaults", auto_mode[section])
-        self.assertTrue(any(rule.startswith("Remote Git History Destruction:") for rule in auto_mode["hard_deny"]))
+        rules = {rule.split(":", 1)[0]: rule for rule in auto_mode["hard_deny"] if rule != "$defaults"}
+        for term in ("--force", "-uf", "--mirror", "--prune", "--delete", ":branch", "eval", "git/refs", "deleteRef"):
+            self.assertIn(term, rules.get("Remote Git History Destruction", ""))
+        for term in ("repository", "archiving", "release"):
+            self.assertIn(term, rules.get("Remote Repository Destruction", ""))
 
     def test_incomplete_deny_parser_is_not_wired(self) -> None:
         self.assertFalse(DENY_CHECK.exists())
