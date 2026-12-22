@@ -6,8 +6,9 @@ skills. `adaptations.md` records the differences between the two hosts;
 Edit those inputs and regenerate; do not hand-edit `generated/`.
 
 Python 3.11 or newer and Git are required. Native discovery tests additionally
-require the Codex CLI. macOS and Linux are supported. See [validation results](verification.md) for
-the tested versions, evidence and remaining live acceptance steps.
+require the Codex CLI. macOS and Linux are supported. The 2026-09-11
+[validation record](https://github.com/WatanabeToshimitsu/dotfiles/blob/bcda0b67ea38ae5513147daf9cadaf2d1be61c20/codex/verification.md)
+keeps the versions and evidence tested then; the checks and limits below are current.
 
 ## Edit and verify
 
