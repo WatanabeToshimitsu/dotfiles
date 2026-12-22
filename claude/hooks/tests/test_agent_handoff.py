@@ -167,10 +167,14 @@ class Handoff(unittest.TestCase):
 
         self.assertEqual(run("先頭行を残す"), "先頭行を残す")
         self.assertIsNone(run("あ" * 181))
-        run("確認コードは000000")
-        main("codex", data)
-        self.assertIn("機密情報", self.notices[-1])
-        self.assertEqual(len(self.panes), 1)
+        self.assertIsNone(run("\nPrivate body"))
+        for marker in ("確認コードは000000", "認証用のコードは000000です。", "Sign-in code: 000000",
+                       "Sign\u2011in code: 000000", "Login\u00a0code: 000000"):
+            with self.subTest(marker=marker):
+                self.assertEqual(run(marker), marker)
+                main("codex", data)
+                self.assertIn("機密情報", self.notices[-1])
+                self.assertEqual(len(self.panes), 1)
 
     def test_private_checkpoint_stops_transfer(self):
         current = self.log.read_text()

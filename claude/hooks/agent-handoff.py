@@ -16,6 +16,7 @@ import stat
 import subprocess
 import sys
 import time
+import unicodedata
 
 
 HOOKS = Path(__file__).resolve().parent
@@ -28,11 +29,13 @@ BACKGROUND = re.compile(r"\b(?:nohup|disown|setsid|launchgate|tmux|run_in_backgr
 def shareable(text):
     if not isinstance(text, str) or not text.strip() or len(text) > 4000:
         return False
+    # Inspect common typographic variants without rewriting what the user sent.
+    text = re.sub(r"[\u2010-\u2015\u2212]", "-", unicodedata.normalize("NFKC", text))
     if re.search(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]|\S+@\S+|/(?:Users|home)/|"
                  r"パスワード|パスフレーズ|パスコード|暗証|ワンタイム|秘密鍵|トークン|キーは|キー[:：]|(?i:api)[ 　]?キー|"
-                 r"(?:認証|確認|検証|復旧|ログイン|セキュリティ)(?:用)?(?:コード|番号)|"
+                 r"(?:認証|確認|検証|復旧|ログイン|サインイン|セキュリティ)(?:用)?の?[ 　]*(?:コード|番号)|"
                  r"(?ai:(?<![a-z])(?:[th]?otp|pin(?:code)?|[2m]fa|cvv|pass[ _-]?code|one[ _-]?time[ _-]?(?:code|pin|password)|"
-                 r"(?:verification|authentication|security|recovery|backup|login)[ _-]?code)s?(?![a-z]))|"
+                 r"(?:verification|authentication|security|recovery|backup|(?:log|sign)[ _-]?in)[ _-]?code)s?(?![a-z]))|"
                  r"住所|電話番号|氏名|生年月日|メールアドレス|個人情報|顧客情報|シークレット|(?:\d[ ()+-]?){10,}|"
                  r"(?i:bearer\s+|authorization:|pass(?:word|phrase|wd)|credentials?\b|(?:home|street) address|(?:token|secret|(?:api|access|private)[\s_-]*key)"
                  r"(?:\s*['\"]?\s*[:=：]|\s+\S+)|"
@@ -125,9 +128,9 @@ class Briefing:
             return
         prefix = note_prefix(session, prompt) + " "
         if text.startswith(prefix):
-            value = text[len(prefix):].strip()
-            if 0 < len(value) <= 180 and len(value.splitlines()) == 1:
-                self.note = value
+            value = text[len(prefix):]
+            if 0 < len(value) <= 180 and value.splitlines() == [value]:
+                self.note = value.strip() or None
 
     def record(self, name, args):
         if name in ("Edit", "MultiEdit", "Write", "apply_patch"):
