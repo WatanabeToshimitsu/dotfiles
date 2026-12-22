@@ -119,7 +119,7 @@ def can_retry(reply):
     return False
 
 
-def footer(reply):
+def status_fields(reply):
     # Some clients append one short closing note after a separately fenced footer.
     body, _, note = reply.rpartition("\n\n")
     if body.endswith("\n```") and "\n" not in note and len(note) <= 160:
@@ -133,8 +133,15 @@ def footer(reply):
         lines.pop()
     goal, task = (GOAL.match(lines[-2]), TASK.match(lines[-1])) if len(lines) > 1 else (None, None)
     if not (goal and task) or goal[1].startswith("<"):
+        return None
+    return goal.group(1).strip(), goal.group(2).strip(), task.group(1).strip()
+
+
+def footer(reply):
+    fields = status_fields(reply)
+    if not fields:
         return dict(EMPTY, now="応答済み")
-    name, step, task = goal.group(1).strip(), goal.group(2).strip(), task.group(1).strip()
+    name, step, task = fields
 
     if task.rstrip("。") == "なし":
         # Not 完了 anywhere in いま: "#1 完了、#2 は未着手" is partial; claude/CLAUDE.md leads with 完了 only when done.

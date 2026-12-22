@@ -32,7 +32,7 @@ class Handoff(unittest.TestCase):
         self.panes = [self.pane]
         self.log = home / ".claude/projects/project/s1.jsonl"
         self.log.parent.mkdir(parents=True)
-        self.log.write_text(json.dumps(dict(type="user", uuid="u1", message=dict(content=PROMPT))) + "\n")
+        self.log.write_text(json.dumps(dict(type="user", uuid="u1", parentUuid="a0", message=dict(content=PROMPT))) + "\n")
         with self.log.open("a") as stream:
             print(json.dumps(dict(type="assistant", message=dict(content="private output"),
                                   isApiErrorMessage=True, error="rate_limit")), file=stream)
@@ -81,6 +81,91 @@ class Handoff(unittest.TestCase):
         self.assertIn("Codex", self.notices[0])
         self.assertIn("送信済み", self.notices[0])
         self.assertNotIn(PROMPT, "".join(self.messages))
+
+    def test_follow_up_receives_status_and_tracked_edits_only(self):
+        for name in ("parser.py", ".env", "other.py"):
+            (self.root / name).write_text("existing")
+            self.git("add", name)
+        (self.root / "new.py").touch()
+        status = "Prior discussion\n```sh\nls\n```\n\n目的: 修正 ─ いま: 字句解析を確認済み\nユーザーのタスク: 空行の扱いを選ぶ"
+        previous = dict(type="assistant", uuid="a0", cwd=str(self.root), message=dict(content=[dict(type="text", text=status)]))
+        actions = [dict(type="tool_use", name="Edit", input={"file_path": str(self.root / name)})
+                   for name in ("parser.py", ".env", "new.py")]
+        actions.append(dict(type="tool_use", name="Bash", input=dict(command="echo private-command")))
+        user, error = map(json.loads, self.log.read_text().splitlines())
+        user["message"]["content"] = "それで進めて"
+        rows = [previous, user, dict(type="assistant", message=dict(content=actions)), error]
+        self.log.write_text("".join(json.dumps(row) + "\n" for row in rows))
+        main("claude", self.failure)
+        text, = self.sent
+        for fragment in ("それで進めて", "修正", "字句解析を確認済み", "空行の扱いを選ぶ", "parser.py", "コマンド"):
+            self.assertIn(fragment, text)
+        for private in ("Prior discussion", "private-command", "private output", ".env", "other.py", "new.py", str(self.root)):
+            self.assertNotIn(private, text)
+
+    def test_unrelated_or_example_footer_is_not_forwarded(self):
+        status = "目的: 別の作業 ─ いま: 別の進捗\nユーザーのタスク: なし"
+        current = self.log.read_text()
+        for parent, reply in [("another", status), ("a0", f"記入例\n\n```\n{status}\n```")]:
+            with self.subTest(parent=parent):
+                prior = dict(type="assistant", uuid=parent, cwd=str(self.root),
+                             message=dict(content=[dict(type="text", text=reply)]))
+                self.log.write_text(json.dumps(prior) + "\n" + current)
+                brief = hook["claude"](self.failure)[2]
+                self.assertNotIn("別の進捗", brief.render(self.root, self.root, {}))
+
+    def test_long_path_is_omitted_without_losing_the_briefing(self):
+        brief = hook["Briefing"]()
+        path = "claude/skills/delivery-workflow/scripts/route.py"
+        brief.record("Edit", {"file_path": path})
+        summary = brief.render(self.root, self.root, {path: (b"1", 0)})
+        self.assertIn("ファイル編集", summary)
+        self.assertTrue(hook["shareable"](summary))
+
+    def test_private_checkpoint_stops_transfer(self):
+        prior = dict(type="assistant", uuid="a0", cwd=str(self.root),
+                     message=dict(content=[dict(type="text", text="目的: 修正 ─ いま: API key: dummy\nユーザーのタスク: なし")]))
+        self.log.write_text(json.dumps(prior) + "\n" + self.log.read_text())
+        main("claude", self.failure)
+        self.assertEqual(len(self.panes), 1)
+        self.assertNotIn("dummy", self.notices[-1])
+
+    def test_codex_briefing_only_uses_previous_completed_turn(self):
+        self.pane["agent"] = "codex"
+        log = self.root / ".codex/sessions/rollout-test-s1.jsonl"
+        log.parent.mkdir(parents=True)
+        data = dict(hook_event_name="UserPromptSubmit", turn_id="t1", session_id="s1",
+                    prompt="続けてください", transcript_path=str(log), cwd=str(self.root))
+        rows = [
+            ("event_msg", dict(type="task_started", turn_id="t0")),
+            ("turn_context", dict(turn_id="t0", cwd=str(self.root))),
+            ("event_msg", dict(type="task_complete", turn_id="t0", last_agent_message=
+                               "Private text\n目的: パーサー ─ いま: 次は境界値の確認\nユーザーのタスク: なし")),
+            ("event_msg", dict(type="task_started", turn_id="t1")),
+            ("response_item", dict(type="function_call", name="exec_command", arguments="private-command")),
+            ("event_msg", dict(type="task_complete", turn_id="t1", error=dict(codex_error_info="usage_limit_exceeded")))]
+        with patch.dict(main.__globals__, destination=lambda _: ("claude", "test")):
+            log.write_text("".join(json.dumps(dict(type=t, payload=p))+"\n" for t, p in rows))
+            main("codex", data)
+        text, = self.sent
+        self.assertIn("次は境界値の確認", text)
+        self.assertIn("コマンド", text)
+        self.assertNotIn("Private text", text)
+        self.assertNotIn("private-command", text)
+
+        for boundary in [("compacted", {}), ("event_msg", dict(type="thread_rolled_back")),
+                         ("event_msg", dict(type="task_started", turn_id="missing"))]:
+            events = rows[:3] + [boundary] + rows[3:]
+            log.write_text("".join(json.dumps(dict(type=t, payload=p)) + "\n" for t, p in events))
+            self.assertIsNone(hook["codex"](data)[2].previous)
+
+    def test_healthy_codex_takes_priority_for_claude(self):
+        agents = {"codex": ("codex", None, lambda: ("model", 22), "--model"),
+                  "gemini": ("agy", None, lambda: ("other", 90), "--model")}
+        with patch.dict(main.__globals__, AGENTS=agents), patch("shutil.which", return_value="available"):
+            self.assertEqual(hook["destination"]("claude"), ("codex", "model"))
+            agents["codex"] = ("codex", None, lambda: ("model", 5), "--model")
+            self.assertEqual(hook["destination"]("claude"), ("gemini", "other"))
 
     def test_quota_notices_only_for_identified_turns(self):
         main("claude", dict(self.failure, hook_event_name="Stop"))
@@ -205,7 +290,7 @@ class Handoff(unittest.TestCase):
                           dict(type="event_msg", payload=dict(type="task_complete", turn_id="t1",
                                error=dict(codex_error_info="usage_limit_exceeded")))]
                 log.write_text("".join(json.dumps(row) + "\n" for row in events))
-                self.assertEqual(hook["codex"](data), ("t1", None))
+                self.assertEqual(hook["codex"](data)[:2], ("t1", None))
                 self.pane["agent"] = "codex"
                 main("codex", dict(data, cwd=str(self.root)))
                 self.assertIn("未送信", self.notices[-1])

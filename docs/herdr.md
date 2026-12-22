@@ -49,9 +49,9 @@ Herdr clears display tokens on restart. The next hook repopulates them.
 ## Automatic quota handoff
 
 In Herdr, an eligible turn opens one unfocused tab in the same workspace and
-Git working directory. The new CLI receives the latest user request and a
-count of changed paths. It can inspect the checkout under its own permissions.
-Earlier messages, tool output, attachments and approval history are omitted.
+Git working directory. For Claude or Antigravity, the hook starts Codex and
+submits the request automatically if Codex has fresh headroom above 5%.
+Otherwise it considers the other eligible clients. No copy and paste is needed.
 Check the new tab before resuming the original session. The original remains
 open. A handoff tab cannot initiate a second handoff.
 
@@ -67,6 +67,24 @@ git config --local agentHandoff.disabled true
 
 Remove the exclusion with `git config --local --unset agentHandoff.disabled`.
 This setting is private to the clone. Other clones have separate settings.
+
+### Local briefing
+
+The normal Claude and Codex replies already record a short status before the
+limit. At handoff the hook builds a briefing in memory, with no extra model
+call or summary file. The receiving agent gets the latest request and:
+
+- The previous reply's goal, progress and pending question when its structured
+  footer is available for the same session and directory.
+- Up to six recent tool categories from the interrupted turn. An attempted
+  edit or command does not establish success.
+- Up to six filtered, tracked paths that an edit targeted and Git still
+  reports as changed, plus tracked and untracked counts for the checkout.
+
+Antigravity provides the latest request and checkout counts only. Prior
+reply bodies, earlier user messages, reasoning, command text, file contents,
+tool output and permissions are omitted. The recipient must inspect local
+changes, ask about missing choices and obtain its own permissions.
 
 ### Setup
 
@@ -114,7 +132,7 @@ Reload the updated tab bar with `herdr server reload-config`.
   destination model is `gemini-4-hydrogen-xhigh` and requires `agy usage --json`.
 
 The [hook](../claude/hooks/agent-handoff.py) uses the frontier router's
-reserve and preference rules. A missing quota reading excludes that target.
+reserve and fallback rules. A missing quota reading excludes that target.
 Claude needs a status-line sample from the last 15 minutes. A generic 429,
 an ambiguous session, a detected competing writer, a suspicious request or
 a request over 4,000 characters stops transfer. Herdr cannot detect every
