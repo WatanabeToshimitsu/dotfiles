@@ -4,6 +4,7 @@ paths:
   - "**/go.mod"
   - "**/go.sum"
 ---
-# Go Coding Style
+# Go
 
 - Use `goimports` only when the project already uses it.
+- Run `-race` for changes affecting concurrent callers or shared state.
