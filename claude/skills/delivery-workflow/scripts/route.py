@@ -33,33 +33,30 @@ def select(shares, preferred):
 
 
 def claude_offer(path, now):
-    with path.open('rb') as stream:
-        stream.seek(max(0, path.stat().st_size - 32768))
-        tail = stream.read().splitlines()
+    # Busy sessions can push a current measurement arbitrarily far from EOF.
     recent = []
-    for line in reversed(tail):
-        try:
-            sample = json.loads(line)
-        except ValueError:
-            # The first line in a bounded read can be truncated.
-            if not recent:
-                return None
-            continue
-        stamp = sample.get('ts') if isinstance(sample, dict) else None
-        if type(stamp) not in (int, float) or not math.isfinite(stamp) or stamp > now:
-            if not recent:
-                return None
-            continue
-        if now - stamp > 900:
-            continue
-        # A status update without any quota data is not a new measurement.
-        if all(k in sample and sample[k] is None for k in ('h5', 'h5_reset', 'd7', 'd7_reset')):
-            continue
-        recent.append(sample)
-    if not recent:
+    valid_tail = False
+    with path.open('rb') as stream:
+        for line in stream:
+            try:
+                sample = json.loads(line)
+            except ValueError:
+                sample = None
+            stamp = sample.get('ts') if isinstance(sample, dict) else None
+            if type(stamp) not in (int, float) or not math.isfinite(stamp) or stamp > now:
+                valid_tail = False
+                continue
+            if now - stamp > 900:
+                continue
+            # A blank status update cannot clear a malformed last report.
+            if all(k in sample and sample[k] is None for k in ('h5', 'h5_reset', 'd7', 'd7_reset')):
+                continue
+            recent.append(sample)
+            valid_tail = True
+    if not valid_tail:
         return None
     # Parallel sessions timestamp their measurements before appending.
-    latest = max(recent, key=lambda s: s['ts'])
+    latest = max(reversed(recent), key=lambda s: s['ts'])
     left = 100
     for sample in recent:
         for key, minutes in (('h5', 300), ('d7', 10080)):

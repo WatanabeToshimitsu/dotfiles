@@ -94,6 +94,15 @@ class RouteTest(unittest.TestCase):
                 path.write_text(json.dumps(older) + '\n' + json.dumps(newer))
                 self.assertEqual(route['claude_offer'](path, NOW), ('fable', left))
 
+    def test_busy_sessions_cannot_hide_a_recent_low_balance(self):
+        latest = dict(ts=NOW, h5=29, h5_reset=NOW + 1800, d7=6, d7_reset=NOW + 9000)
+        low = dict(latest, ts=NOW - 890, h5=99)
+        empty = dict(ts=NOW - 60, h5=None, h5_reset=None, d7=None, d7_reset=None)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'samples.jsonl'
+            path.write_text('\n'.join(map(json.dumps, [low] + [empty] * 500 + [latest])))
+            self.assertEqual(route['claude_offer'](path, NOW), ('fable', 1))
+
     def test_excluded_provider_is_never_probed_or_retried(self):
         with patch.dict(route['main'].__globals__, codex=lambda: ('gpt-6.3-astra', 67),
                         claude=lambda: self.fail('server already reported an exhausted limit')):
