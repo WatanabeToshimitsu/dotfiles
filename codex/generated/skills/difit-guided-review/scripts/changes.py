@@ -36,14 +36,24 @@ def main():
                 and ancestor(base, old_head) and ancestor(old_head, head)):
             since = old_head
 
-    # The raw header includes both modes and full object IDs. Keep every path.
-    raw = subprocess.check_output(["git", "diff", "--raw", "-z", "--no-abbrev", "--no-renames", "--no-relative",
-                                   "--ignore-submodules=none", since or base, head, "--"])
-    records = iter(raw.split(b"\0")[:-1])
+    def records(*options):
+        raw = subprocess.check_output(["git", "diff", "-z", "--no-relative", "--ignore-submodules=none",
+                                       *options, since or base, head, "--"])
+        return iter(raw.split(b"\0")[:-1])
+
+    # Keep exact groups independent of Git's heuristic pairing of similar files.
+    changes = records("--raw", "--no-abbrev", "--no-renames")
     groups = {}
-    for header in records:
-        groups.setdefault(header, []).append(os.fsdecode(next(records)))
-    print(json.dumps({"full": f"{base}..{head}", "since": since, "groups": list(groups.values())}))
+    for header in changes:
+        groups.setdefault(header, []).append(os.fsdecode(next(changes)))
+
+    moves = records("--name-status", "--find-renames", "--diff-filter=R")
+    renames = []
+    for status in moves:
+        renames.append({"from": os.fsdecode(next(moves)), "to": os.fsdecode(next(moves)),
+                        "similarity": int(status[1:])})
+    print(json.dumps({"full": f"{base}..{head}", "since": since,
+                      "groups": list(groups.values()), "renames": renames}))
 
 
 if __name__ == "__main__":
