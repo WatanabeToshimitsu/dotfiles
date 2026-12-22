@@ -5,7 +5,8 @@ description: Implement, test, commit, push, or prepare a pull request for a repo
 
 # Delivery Workflow
 
-Scale the process to the change's uncertainty and risk.
+Scale the process to the change's uncertainty and risk. Review does not
+authorize commits, publication, or any other action outside the request.
 Every lead turn re-reads the whole conversation, so turns cost more as it
 grows. Combine independent read-only git checks into one call. Reuse a check
 result only while its inputs are unchanged; required HEAD and CI rechecks
@@ -23,9 +24,11 @@ still run.
 5. Before the PR and any review, name the one or two facts the change's safety
    rests on and prove each: run a script or test that calls the real code when
    the behavior is executable, otherwise give the most direct check available.
-   Put the commands and output in the PR body. Then use `code-review` for each
-   review the stage contract requires.
+   Put the commands and output in the PR body. Use `code-review` for
+   independent code reviews, with the scope and timing below.
 6. Self-review the complete final diff for scope and accidental changes.
+   As lead, automatically run the [independent check](#independent-check)
+   after local checks and before delivery, even without a PR.
    Keep related out-of-scope work as proposals instead of implementing it.
    Do not add intermediate variables, conversions, or test cases beyond what
    the requested behavior requires.
@@ -121,25 +124,61 @@ When the user asks to fix a recurring harness friction on evidence, follow
 | C: implementation | Artifact, and the commands run with their output |
 | D: implementation review | Findings |
 
-D is required for changes to `claude/hooks/`, permission and auto mode rules in
-`settings.json`, sandbox settings and launchers, and code that publishes or
-handles secrets. Other
-changes, agent instructions (CLAUDE.md, rules, skills, agents) included, get a
-full-diff self-review; report D as `not run`. D reviews the pushed PR once its
-body carries the run evidence; keep the PR a Draft until D ends. B runs only
-when the design has competing options; resolve its blockers before dependent C
-work. Redo reviews that later changes invalidate. Re-review at most twice, then
-list the remaining findings and ask the user.
+Run B when designs compete and resolve blockers before implementation.
+D is an additional review of the pushed PR for changes to `claude/hooks/`,
+permission and auto mode rules in `settings.json`, sandbox settings and
+launchers, and code that publishes or handles secrets. Include the run
+evidence and keep the PR a Draft until D ends. Otherwise report D as
+`not run`. Neither B nor D replaces the independent check.
+
+### Independent check
+
+Before handing off an implementation or relying on an experiment, the lead
+automatically [dispatches](references/invocation.md#independent-check) fresh
+non-authors. Only the lead dispatches. Reviewers and verifiers return
+evidence without editing the candidate or delegating. Check once per result, not per edit.
+
+Give both roles the request with agreed changes, constraints, acceptance
+criteria and exact candidate (commit or snapshot including new and uncommitted
+files). Preserve access to the relevant sources. Withhold the conversation,
+author's verdict and previous reviews until each records its own observations.
+Share only authorized inputs, never secrets, personal data or raw logs.
+
+- **Verifier:** Give the starting state, environment, public entry point and
+  permitted effects. Independently run the final user journey through the
+  real UI, CLI or API. Check the observable result and a relevant failure
+  path. For a fix, reproduce the failure on the old version where available.
+  For experiments, independently recompute from the eligible source records
+  and check exclusions and denominators. Exercise agent instructions with a
+  real task. For prose alone, follow the steps or inspect the rendered artifact.
+- **Reviewer:** Give the base, full scoped diff and relevant callers, or the
+  experimental design, method and inputs. Follow `code-review` for code.
+  Test a counterexample or alternative explanation. Compare with the
+  author's evidence after forming an independent assessment.
+
+Use separate workers for risky or multi-component changes. For one narrow
+change, one non-author can do both, recording the end-to-end result before
+reading the diff or the proposed conclusion.
+
+The lead matches each run to the final artifact and records who ran what,
+expected versus observed results and gaps. A clean review, unit tests, a mock or old evidence cannot
+replace the final run. On failure, missing evidence, a version mismatch or an
+unavailable role or environment, report the blocker and withhold completion,
+Ready status and dependent decisions. Never bypass a denial.
+
+Verify findings. The implementer fixes confirmed defects and reruns affected
+tests. Repeat invalidated checks, including independent end-to-end execution
+on the corrected candidate. Carry evidence and counts across handoffs. Stop
+with unresolved findings after two rechecks per role (including B and D),
+earlier for a tighter limit or no progress. Report what remains blocked.
 
 ### Reviewers
 
-Reviewers never helped author the artifact. Prefer an other-family frontier
-model; otherwise use a same-family non-author frontier model and say so. Give
-the reviewer the acceptance criteria, the run evidence, and the reviewed range.
-A reviewer may run tests and reproduction scripts in a disposable worktree at
-the reviewed head. Only a finding a run shows blocks; ask the rest as one-line
-questions. A route that fails or passes its time limit moves to the next
-reviewer; with none left, report the review as `not run`.
+For B and D prefer an other-family frontier reviewer, otherwise a same-family
+non-author frontier model and say so. Supply criteria, evidence and range.
+Only findings demonstrated by a run block as defects. Ask about the rest.
+On unavailability or timeout try the next authorized non-author frontier
+model. With none left, report `not run`.
 
 ### Records and handoff
 
@@ -151,6 +190,6 @@ review transcripts and absolute paths stay private.
 
 ### Invocation routes
 
-B and D get 600 seconds unless a longer limit is declared first. Read
+Each review gets 600 seconds unless a longer limit is declared first. Read
 [invocation](references/invocation.md) for routes and
 [recovery](references/recovery.md) for a stopped writer.
