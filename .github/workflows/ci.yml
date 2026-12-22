@@ -64,6 +64,8 @@ jobs:
         run: python3 -B -m unittest discover -s test -p 'test_kintai_gh_activity.py'
       - name: Test Codex configuration sync
         run: python3 -B -m unittest discover -s test -p 'test_codex_sync.py'
+      - name: Test frontier worker selection
+        run: python3 -B test/test_frontier_route.py
       - name: Test launch gate
         run: python3 -B -m unittest discover -s test -p 'test_launchgate.py'
       - name: Test instruction eval runner
@@ -225,6 +227,8 @@ jobs:
         run: python3 -B -m unittest discover -s test -p 'test_kintai_gh_activity.py'
       - name: Test Codex configuration sync
         run: python3 -B -m unittest discover -s test -p 'test_codex_sync.py'
+      - name: Test frontier worker selection
+        run: python3 -B test/test_frontier_route.py
       - name: Test launch gate
         run: python3 -B -m unittest discover -s test -p 'test_launchgate.py'
       - name: Test worktree garbage collection
