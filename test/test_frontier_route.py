@@ -64,6 +64,35 @@ class RouteTest(unittest.TestCase):
             self.assertIsNone(read(path, NOW))
             path.write_text(json.dumps(dict(sample, d7_reset=NOW + 8 * 86400)))
             self.assertIsNone(read(path, NOW))
+            path.write_text(json.dumps(dict(sample, h5_reset=float('nan'))))
+            self.assertIsNone(read(path, NOW))
+
+    def test_an_empty_status_line_does_not_refresh_or_hide_a_measurement(self):
+        measured = dict(ts=NOW, h5=5, h5_reset=NOW + 1800, d7=6, d7_reset=NOW + 9000)
+        empty = dict(ts=NOW + 30, h5=None, h5_reset=None, d7=None, d7_reset=None)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'samples.jsonl'
+            path.write_text(json.dumps(measured) + '\n' + json.dumps(empty))
+            self.assertEqual(route['claude_offer'](path, NOW + 30), ('fable', 94))
+            self.assertIsNone(route['claude_offer'](path, NOW + 901))
+            path.write_text(json.dumps(measured) + '\n' + json.dumps(dict(empty, h5=99)))
+            self.assertIsNone(route['claude_offer'](path, NOW + 30))
+            # The recorder timestamps a sample before it opens the shared log.
+            partial = dict(measured, ts=NOW + 1, d7=None)
+            path.write_text('\n'.join(map(json.dumps, (partial, measured, empty))))
+            self.assertIsNone(route['claude_offer'](path, NOW + 30))
+
+    def test_parallel_sessions_cannot_reopen_a_depleted_window(self):
+        newer = dict(ts=NOW, h5=5, h5_reset=NOW + 1800, d7=6, d7_reset=NOW + 9000)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'samples.jsonl'
+            for fields, left in [({'h5': 95}, 5), ({'d7': 99, 'h5': None}, 1),
+                                 ({'h5': 98, 'h5_reset': NOW}, 94),
+                                 ({'h5': 99, 'ts': NOW - 901}, 94)]:
+                older = dict(newer, ts=NOW - 30)
+                older.update(fields)
+                path.write_text(json.dumps(older) + '\n' + json.dumps(newer))
+                self.assertEqual(route['claude_offer'](path, NOW), ('fable', left))
 
     def test_excluded_provider_is_never_probed_or_retried(self):
         with patch.dict(route['main'].__globals__, codex=lambda: ('gpt-6.3-astra', 67),

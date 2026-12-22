@@ -36,15 +36,42 @@ def claude_offer(path, now):
     with path.open('rb') as stream:
         stream.seek(max(0, path.stat().st_size - 32768))
         tail = stream.read().splitlines()
-    if not tail:
+    recent = []
+    for line in reversed(tail):
+        try:
+            sample = json.loads(line)
+        except ValueError:
+            # The first line in a bounded read can be truncated.
+            if not recent:
+                return None
+            continue
+        stamp = sample.get('ts') if isinstance(sample, dict) else None
+        if type(stamp) not in (int, float) or not math.isfinite(stamp) or stamp > now:
+            if not recent:
+                return None
+            continue
+        if now - stamp > 900:
+            continue
+        # A status update without any quota data is not a new measurement.
+        if all(k in sample and sample[k] is None for k in ('h5', 'h5_reset', 'd7', 'd7_reset')):
+            continue
+        recent.append(sample)
+    if not recent:
         return None
-    sample = json.loads(tail[-1])
-    if type(sample['ts']) not in (int, float) or not 0 <= now - sample['ts'] <= 900:
-        return None
-    left = remaining([(sample.get('h5'), sample.get('h5_reset'), 300),
-                      (sample.get('d7'), sample.get('d7_reset'), 10080)], now)
-    if left is not None:
-        return 'fable', left
+    # Parallel sessions timestamp their measurements before appending.
+    latest = max(recent, key=lambda s: s['ts'])
+    left = 100
+    for sample in recent:
+        for key, minutes in (('h5', 300), ('d7', 10080)):
+            reset = sample.get(key + '_reset')
+            if sample is not latest and reset != latest.get(key + '_reset'):
+                continue
+            share = remaining([(sample.get(key), reset, minutes)], sample['ts'])
+            if share is not None and reset > now:
+                left = min(left, share)
+            elif sample is latest:
+                return None
+    return 'fable', left
 
 
 def claude():

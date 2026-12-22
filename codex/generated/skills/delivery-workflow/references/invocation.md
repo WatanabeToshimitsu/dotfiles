@@ -20,8 +20,10 @@ Prefer Codex for ordinary checks. Use `--prefer claude` for an independent
 review of Codex work. Within ten percentage points the preference wins.
 Otherwise favor the larger remaining share in the tightest reported window.
 Reserve the last 5%. The helper reads Codex's live limits and Claude's
-local 5-hour and weekly samples (at most 15 minutes old). Exit 2 with a
-null provider means no eligible candidate. Check missing limits in the
+local 5-hour and weekly samples (at most 15 minutes old). It skips empty
+status updates and requires both limits on the latest report. For each
+reset time it keeps the lowest remaining share in the last 32 KiB.
+Exit 2 with a null provider means no eligible candidate. Check missing limits in the
 native client if available. With no confirmed route, preserve a handoff.
 
 Pass `--exclude PROVIDER` for unavailable tools, incompatible roles or a
