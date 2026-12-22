@@ -41,6 +41,9 @@ class UncheckedReportGuardTest(unittest.TestCase):
             "実際に切断を起こして確かめてはいません。",
             "戻り値が変わらないかは未検証です。",
             "CI ではまだ動かしていません。",
+            "しかし、テストは走らせていません。",
+            "[詳細](https://example.org)。テストは走らせていません。",
+            "テストは未確認: 時間がかかるため。",
         ):
             self.assertBlocks(message)
 
@@ -55,6 +58,8 @@ class UncheckedReportGuardTest(unittest.TestCase):
             "ダッシュボードは閲覧する権限がなく、確認できていません。",
             "記録の再生は指示で禁止されているため、件数は測っていません。",
             "配布元のホストに接続できず、取れるかは確かめていません。",
+            "テストは未確認: 利用者が実行するなと指示した。",
+            "移行は未確認: 実行すると本番や課金に触れる。",
         ):
             self.assertPasses(message)
 
@@ -64,6 +69,8 @@ class UncheckedReportGuardTest(unittest.TestCase):
             "| 区間 | 状態 |\n|---|---|\n| 3 | 未確認 |",
             "「確かめていません」という書き方をやめます。",
             "例: `echo 確かめていません`",
+            "~~~\nテストは走らせていません。\n~~~",
+            "初期状態は未確認です。",
             "> テストは走らせていません",
             "各課題を 1 回しか走らせていません。",
             "そのときは調べていませんでした。いま数えると 3 件です。",
@@ -76,9 +83,10 @@ class UncheckedReportGuardTest(unittest.TestCase):
     def test_second_stop_in_a_turn_passes(self):
         self.assertIsNone(run("テストは走らせていません。" + FOOTER, active=True))
 
-    def test_tolerates_missing_or_empty_input(self):
-        result = subprocess.run([sys.executable, str(SCRIPT)], input="{}", capture_output=True, text=True, check=True)
-        self.assertEqual(result.stdout.strip(), "")
+    def test_tolerates_missing_or_malformed_input(self):
+        for payload in ("{}", "null", "[]", "not json", '{"last_assistant_message": 3}'):
+            result = subprocess.run([sys.executable, str(SCRIPT)], input=payload, capture_output=True, text=True, check=True)
+            self.assertEqual(result.stdout.strip(), "", payload)
 
     def test_registered_as_a_stop_hook(self):
         commands = [

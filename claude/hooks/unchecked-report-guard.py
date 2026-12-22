@@ -15,7 +15,10 @@ import json
 import re
 import sys
 
-IGNORED = re.compile(r"```.*?```|`[^`\n]*`|「[^」]*」|^[ \t]*(?:>|\|)[^\n]*$|https?://\S+", re.S | re.M)
+IGNORED = re.compile(
+    r"```.*?```|~~~.*?~~~|`[^`\n]*`|「[^」]*」|^[ \t]*(?:>|\|)[^\n]*$|https?://[A-Za-z0-9\-._~:/?#@!$&'*+,;=%\[\]]+",
+    re.S | re.M,
+)
 NOTE = re.compile(
     r"(?:確かめ|(?:確認|検証|テスト)(?:[はもを]|まで)?(?:し|でき)|試し|読ん|走らせ|動かし|回し|実行し|測っ|調べ|見)"
     r"[てで][はも]?(?:い(?:ない|ません)|おり(?:ません)|おらず)(?!でした|かった|なら|場合|とき|限り)"
@@ -26,9 +29,11 @@ NOTE = re.compile(
 BLOCKER = re.compile(
     r"(?:権限|認証|ログイン|接続|アクセス|閲覧|起動|取得)(?:が|は|も)?(?:な[くい]|でき(?:ず|ない|ません))"
     r"|届か(?:ず|ない)|(?:指示|禁止|範囲外|課金|有料|本番|手元にな|存在しな)[^。\n]{0,20}(?:ため|ので|から)"
+    # The one-line form the block reason asks for: 「<対象> は未確認: <理由>」.
+    r"|未(?:確認|検証)[:：][^。\n]*(?:権限|認証|ログイン|接続|アクセス|閲覧|指示|禁止|範囲外|課金|有料|本番|マージ後|届か|存在しな|手元にな)"
 )
-# 「誰も見ていない」 describes a situation, not the agent's own check.
-NOT_A_REPORT = re.compile(r"しか|誰も見")
+# 「1 回しか」 limits a check that ran; 「誰も見ていない」 and 「状態は未確認」 describe things, not the agent's checks.
+NOT_A_REPORT = re.compile(r"しか(?![しも])|誰も見|(?:状態|ステータス)(?:は|が)?未")
 
 REASON = """この返信に、確かめていないことの報告があります。
 {quoted}
@@ -39,7 +44,7 @@ REASON = """この返信に、確かめていないことの報告がありま�
 納得できない理由の例: 時間がかかる。頼まれていない。おそらく問題ない。あとで確認する。コマンド 1 つやファイル 1 つで済むことは 1 を選ぶ。
 注記を言い換えて残さないこと。走らせていない確認を、通ったと書かないこと。
 引用した文が報告ではなく、状態名や仕様の説明なら、ツールを使わずに「該当なし」とだけ書く。
-追記の最後にも、返信の決まりどおりの締めの行を付けること。"""
+締めの行だけを求める差し戻しが同時に来ても、先にこの確認をして、追記の最後に返信の決まりどおりの締めの行を付けること。"""
 
 
 def unchecked_notes(text):
@@ -56,9 +61,10 @@ def main():
         data = json.load(sys.stdin)
     except ValueError:
         return
-    if data.get("stop_hook_active"):
+    if not isinstance(data, dict) or data.get("stop_hook_active"):
         return
-    notes = unchecked_notes(data.get("last_assistant_message") or "")
+    message = data.get("last_assistant_message")
+    notes = unchecked_notes(message) if isinstance(message, str) else []
     if notes:
         quoted = "\n".join("- " + note for note in notes[:5])
         print(json.dumps({"decision": "block", "reason": REASON.format(quoted=quoted)}, ensure_ascii=False))
