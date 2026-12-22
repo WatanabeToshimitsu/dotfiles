@@ -15,11 +15,12 @@ authority.
 
 In Codex, spawn a new `gpt-6.3-astra` agent with `fork_turns="none"` and
 `reasoning_effort="ultra"`. Use the session's Fast setting. In Claude Code,
-send the same scoped request on stdin:
+send the same scoped request on stdin from a [review copy](#review-copy) of
+the candidate:
 
 ```sh
 rtk proxy codex exec -m gpt-6.3-astra -c model_reasoning_effort=ultra \
-  --sandbox read-only --ephemeral -C "<work directory>" - < "<packet-dir>/request.md"
+  --sandbox workspace-write --ephemeral -C "<copy>" - < "<packet-dir>/request.md"
 ```
 
 Pass the role-specific request from the [stage contract](../SKILL.md#independent-check).
@@ -27,12 +28,13 @@ Require the actual command or steps, candidate identifier, expected and
 observed output, and blockers. For non-Git experiments, run from an
 authorized checkout with access to the permitted inputs. Use an isolated
 copy and scratch data when execution needs writes, within existing permissions.
+A read-only sandbox can refuse the temporary directories that tests create.
 Never grant a reviewer implementation or publication authority.
 
 ## Review copy
 
-Give each B or D reviewer its own disposable worktree at the reviewed head, and
-remove it after the review.
+Give each B or D reviewer and each verifier its own disposable worktree at the
+reviewed head, and remove it after the review.
 
 ```bash
 git worktree add --detach "<copy>" "<reviewed-head>"
