@@ -40,6 +40,7 @@ class UncheckedReportGuardTest(unittest.TestCase):
             "差の原因は調べていません。",
             "実際に切断を起こして確かめてはいません。",
             "戻り値が変わらないかは未検証です。",
+            "CI ではまだ動かしていません。",
         ):
             self.assertBlocks(message)
 
