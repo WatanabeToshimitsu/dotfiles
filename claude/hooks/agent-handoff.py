@@ -1,0 +1,325 @@
+#!/usr/bin/env python3
+"""Move a quota-stopped Herdr turn to one fresh agent in the same worktree."""
+
+from datetime import datetime, timezone
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import shutil
+import socket
+import stat
+import subprocess
+import sys
+import time
+
+
+HOOKS = Path(__file__).resolve().parent
+ROUTE = runpy.run_path(str(HOOKS.parent / "skills/delivery-workflow/scripts/route.py"))
+ERRORS = (ValueError, TypeError, KeyError, AttributeError, OSError, subprocess.SubprocessError,
+          EOFError, OverflowError, RecursionError)
+BACKGROUND = re.compile(r"\b(?:nohup|disown|setsid|launchgate|tmux|run_in_background)\b|(?<![&>])&(?![&>])")
+
+
+def shareable(text):
+    if not isinstance(text, str) or not text.strip() or len(text) > 4000:
+        return False
+    if re.search(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]|\S+@\S+|/(?:Users|home)/|"
+                 r"パスワード|暗証番号|秘密鍵|認証コード|トークン|キーは|キー[:：]|(?i:api)[ 　]?キー|"
+                 r"住所|電話番号|氏名|生年月日|メールアドレス|個人情報|顧客情報|シークレット|(?:\d[ ()+-]?){10,}|"
+                 r"(?i:bearer\s+|authorization:|password|passwd|credentials?\b|(?:home|street) address|(?:token|secret|(?:api|access|private)[_-]?key)"
+                 r"(?:\s*['\"]?\s*[:=]|\s+\S+)|"
+                 r"op://|(?:gh[pousr]|github_pat|xox[baprs])[_-]|(?:sk|AIza)[-_A-Za-z0-9]{16,}|-----begin |(?:https?|ssh)://[^/ ]+@)|[A-Za-z0-9_+/=-]{40,}", text):
+        return False
+    return not runpy.run_path(str(HOOKS / "remote-mutation-guard.py"))["secret_findings"](text)
+
+
+def enabled(cwd):
+    # Local config is shared by linked worktrees and never checked in.
+    result = subprocess.run(["git", "-C", cwd, "config", "--local", "--bool", "--get-all",
+                             "agentHandoff.disabled"], capture_output=True, timeout=3)
+    return ((result.returncode == 1 and not result.stderr) or
+            (result.returncode == 0 and result.stdout.splitlines() == [b"false"]))
+
+
+def transcript(data, base):
+    path = Path(data["transcript_path"]).resolve(strict=True)
+    if not path.is_relative_to(base.resolve()) or not (path.stem == data["session_id"]
+                                                     or path.stem.endswith("-" + data["session_id"])):
+        raise ValueError
+    return path
+
+
+def claude(data):
+    if (data["hook_event_name"] != "StopFailure" or data.get("error") != "rate_limit"
+            or not re.match(r"(?:you['’]ve |you have )?hit your (?:5-hour|weekly|fable|opus|session|usage) limit\b.{0,60}\bresets?\b",
+                            data.get("last_assistant_message") or "", re.I)):
+        return
+    path = transcript(data, Path.home() / ".claude/projects")
+    is_user = runpy.run_path(str(HOOKS / "japanese-guard.py"))["is_user_turn"]
+    prompt = turn = None
+    failed = False
+    with path.open() as stream:
+        for line in stream:
+            row = json.loads(line)
+            if is_user(row):
+                failed = False
+                prompt, turn = row["message"]["content"], row["uuid"]
+                if isinstance(prompt, list) and all(b["type"] == "text" for b in prompt):
+                    prompt = "\n".join(b["text"] for b in prompt)
+            elif row.get("type") == "user":
+                if any(isinstance(b, dict) and (b.get("is_error") or b.get("type") != "tool_result")
+                       for b in row["message"]["content"]):
+                    prompt = None
+            elif row.get("type") == "assistant":
+                failed = row.get("isApiErrorMessage") and row.get("error") == "rate_limit"
+                for block in row["message"]["content"]:
+                    if (isinstance(block, dict) and block.get("type") == "tool_use"
+                            and (block["name"] in ("Agent", "Task") or block["input"].get("run_in_background")
+                                 or BACKGROUND.search(block["input"].get("command", "")))):
+                        prompt = None
+    if failed and turn and isinstance(prompt, str) and not prompt.lstrip().startswith("<"):
+        return turn, prompt
+
+
+def codex(data):
+    if data["hook_event_name"] != "UserPromptSubmit" or not data.get("turn_id"):
+        return
+    base = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    path = transcript(data, base / "sessions")
+    turn = data["turn_id"]
+    active = limited = False
+    # UserPromptSubmit runs asynchronously. Never infer failure from silence or a 429.
+    deadline = time.monotonic() + 3600
+    with path.open("rb") as stream:
+        offset = max(0, path.stat().st_size - (8 << 20))
+        if offset:
+            stream.seek(offset)
+            stream.readline()
+        while time.monotonic() < deadline:
+            pos = stream.tell()
+            line = stream.readline()
+            if not line.endswith(b"\n"):
+                stream.seek(pos)
+                if limited:
+                    if not line:
+                        return turn, data["prompt"]
+                    return
+                time.sleep(1)
+                continue
+            row = json.loads(line)
+            payload = row["payload"]
+            kind = payload.get("type")
+            if row["type"] == "event_msg":
+                if kind == "task_started":
+                    if active or limited:
+                        return
+                    active = payload.get("turn_id") == turn
+                elif active and kind == "user_message" and payload.get("message") != data["prompt"]:
+                    return
+                elif active and kind in ("task_complete", "turn_aborted"):
+                    error = payload.get("error") or {}
+                    if (kind != "task_complete" or payload.get("turn_id") != turn
+                            or error.get("codex_error_info") != "usage_limit_exceeded"):
+                        return
+                    limited = True
+            elif active and row["type"] == "response_item":
+                if kind in ("function_call", "custom_tool_call"):
+                    if (payload["name"] in ("spawn_agent", "followup_task")
+                            or BACKGROUND.search(payload.get("input", "") + payload.get("arguments", ""))):
+                        return
+                elif kind in ("function_call_output", "custom_tool_call_output"):
+                    if re.search(r"rejected by user|permission denied|approval denied|running with session ID",
+                                 str(payload.get("output", "")), re.I):
+                        return
+
+
+def gemini(data):
+    if (data["hookEventName"] == "Stop" and data["terminationReason"] == "ERROR"
+            and data["fullyIdle"] is True and data["rootConversationId"] == data["conversationId"]
+            and re.fullmatch(r"(?:quota exhausted|you have exhausted your (?:model )?quota(?: on this model)?|"
+                             r"(?:usage|weekly|5-hour) limit (?:reached|exceeded))[.!]?"
+                             r"(?:\s+(?:quota )?resets (?:in |at )?.+)?", data.get("error", ""), re.I)):
+        return data["conversationId"], data["lastUserInput"]
+
+
+def gemini_offer():
+    result = subprocess.run(["agy", "usage", "--json"], capture_output=True, check=True,
+                            stdin=subprocess.DEVNULL, timeout=20)
+    data = json.loads(result.stdout)
+    if data.get("status") != "SUCCESS":
+        return
+    group, = [g for g in data["command"]["data"]["groups"] if g["name"].lower() in ("gemini", "gemini models")]
+    left = []
+    for bucket in group["buckets"]:
+        value = bucket["remaining_fraction"]
+        reset = datetime.fromisoformat(bucket["reset_time"].replace("Z", "+00:00"))
+        if (bucket.get("disabled") or type(value) not in (float, int) or not 0 <= value <= 1
+                or not 0 < (reset - datetime.now(timezone.utc)).total_seconds() <= 7 * 86400):
+            return
+        left.append(value)
+    return "gemini-4-hydrogen-xhigh", min(left) * 100
+
+
+# Provider name -> Herdr kind, terminal event reader, live offer, CLI model selector.
+AGENTS = {
+    "claude": ("claude", claude, ROUTE["claude"], "--model"),
+    "codex": ("codex", codex, ROUTE["codex"], "--model"),
+    "gemini": ("agy", gemini, gemini_offer, "--model"),
+}
+
+
+def destination(source):
+    offers = {}
+    for name, (kind, _, probe, _) in AGENTS.items():
+        if name != source and shutil.which(kind):
+            try:
+                offer = probe()
+                if offer:
+                    offers[name] = offer
+            except ERRORS:
+                continue
+    chosen = ROUTE["select"]({k: v[1] for k, v in offers.items()}, "codex")
+    if chosen:
+        return chosen, offers[chosen][0]
+
+
+def rpc(method, **params):
+    # The prompt must never be part of a command line or terminal shell input.
+    path = os.environ["HERDR_SOCKET_PATH"]
+    info = os.stat(path)
+    if not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.getuid():
+        raise ValueError
+    with socket.socket(socket.AF_UNIX) as client:
+        client.settimeout(5)
+        client.connect(path)
+        client.sendall(json.dumps(dict(id="handoff", method=method, params=params)).encode() + b"\n")
+        with client.makefile("rb") as stream:
+            response = json.loads(stream.readline(4 << 20))
+        if response["id"] != "handoff":
+            raise ValueError
+        return response["result"]
+
+
+def launch(target, model, pane, name):
+    kind, _, _, flag = AGENTS[target]
+    # The CLI waits for both a shell prompt and an interactive agent. Never retry a timeout.
+    result = subprocess.run(["herdr", "agent", "start", name, "--kind", kind,
+                             "--pane", pane, "--", flag, model],
+                            capture_output=True, timeout=35, check=True, stdin=subprocess.DEVNULL)
+    agent = json.loads(result.stdout)["result"]["agent"]
+    if (agent["pane_id"] != pane or agent["agent"] != kind or agent["name"] != name
+            or not agent["interactive_ready"]):
+        raise ValueError
+
+
+def source_pane(source, session, root, cwd, destination_id=None, kind=None):
+    panes = rpc("pane.list")["panes"]
+    matches = [p for p in panes if (p.get("agent_session") or {}).get("value") == session]
+    if len(matches) != 1:
+        return
+    pane = matches[0]
+    if (pane["agent"] != AGENTS[source][0] or pane["pane_id"] != os.environ["HERDR_PANE_ID"]
+            or pane["agent_status"] not in ("idle", "done")
+            or Path(pane.get("foreground_cwd") or pane["cwd"]).resolve() != cwd):
+        return
+    if destination_id and not any(
+            p["pane_id"] == destination_id and p.get("agent") == kind and p["agent_status"] in ("idle", "done")
+            and p["workspace_id"] == pane["workspace_id"] and Path(p.get("foreground_cwd") or p["cwd"]).resolve() == cwd
+            for p in panes):
+        return
+    for other in panes:
+        if other is pane or other["pane_id"] == destination_id:
+            continue
+        if other["agent_status"] in ("working", "blocked") or (
+                other.get("agent") and other["agent_status"] == "unknown"):
+            directory = other.get("foreground_cwd") or other.get("cwd")
+            if not directory or Path(directory).resolve().is_relative_to(root):
+                return
+    return pane
+
+
+def git(cwd, *args):
+    return subprocess.run(["git", "--no-optional-locks", "-C", cwd, *args], check=True,
+                          capture_output=True, timeout=5).stdout.rstrip(b"\n")
+
+
+def snapshot(root, log):
+    # Status alone cannot see a second edit to an already dirty path.
+    status = git(root, "status", "--porcelain=v2", "--branch", "-z", "--no-renames", "-uall")
+    stamps = []
+    for row in status.split(b"\0"):
+        if not row or row.startswith(b"# "):
+            continue
+        path = row.split(b" ", {b"?": 1, b"1": 8, b"u": 10}[row[:1]])[-1]
+        try:
+            stamps.append((root / os.fsdecode(path)).lstat().st_ctime_ns)
+        except FileNotFoundError:
+            stamps.append(None)
+    return os.stat(log).st_mtime_ns if log else None, status, stamps
+
+
+def handoff(source, data):
+    if (os.environ.get("HERDR_ENV") != "1" or not os.environ.get("HERDR_PANE_ID")
+            or not os.environ.get("HERDR_SOCKET_PATH") or os.environ.get("AGENT_HANDOFF_CHILD")
+            or data.get("agent_id") or data.get("permission_mode") in ("plan", "dontAsk", "bypassPermissions")
+            or not data.get("cwd") or not Path(data["cwd"]).is_absolute()):
+        return
+    cwd = Path(data["cwd"]).resolve(strict=True)
+    if not enabled(cwd):
+        return
+    session = data.get("session_id") or data.get("conversationId")
+    if not session:
+        return
+    request = AGENTS[source][1](data)
+    if not request or not shareable(request[1]):
+        return
+    turn, prompt = request
+    root = Path(os.fsdecode(git(cwd, "rev-parse", "--show-toplevel"))).resolve(strict=True)
+    log = data.get("transcript_path") or data.get("transcriptPath")
+
+    state = Path.home() / ".local/state/agent-handoff"
+    state.mkdir(mode=0o700, parents=True, exist_ok=True)
+    key = hashlib.sha256(json.dumps([source, session, turn, prompt]).encode()).hexdigest()
+    receipt = state / key
+    fd = os.open(root, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if receipt.exists():
+            return
+        before = snapshot(root, log)
+        offer = destination(source)
+        if not offer:
+            return
+        pane = source_pane(source, session, root, cwd)
+        if not pane or before != snapshot(root, log) or not enabled(cwd):
+            return
+        target, model = offer
+        receipt.touch(mode=0o600, exist_ok=False)
+        name = "handoff-" + key[:12]
+        child = rpc("tab.create", workspace_id=pane["workspace_id"], cwd=str(cwd), focus=False,
+                    env={"AGENT_HANDOFF_CHILD": "1"})["root_pane"]
+        if child["workspace_id"] != pane["workspace_id"] or Path(child["cwd"]).resolve() != cwd:
+            return
+        launch(target, model, child["pane_id"], name)
+        if (not source_pane(source, session, root, cwd, child["pane_id"], AGENTS[target][0])
+                or not enabled(cwd) or before != snapshot(root, log)):
+            return
+        text = (f"{source} stopped at its usage limit. Continue only the unfinished part of the latest user request "
+                f"in this worktree. It has {len(before[2])} changed paths. "
+                "Inspect local changes first. Preserve unrelated work. No previous tool output or permissions "
+                "were transferred. Do not infer missing decisions, retry external actions, publish or spend. "
+                "Ask if context or writer ownership is unclear. Latest user request: " + prompt)
+        rpc("agent.prompt", target=name, text=text)
+    finally:
+        os.close(fd)
+
+
+if __name__ == "__main__":
+    try:
+        handoff(sys.argv[1], json.load(sys.stdin))
+    except ERRORS + (IndexError,):
+        print("Agent handoff skipped: could not verify the session, quota or destination.", file=sys.stderr)

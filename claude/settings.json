@@ -488,6 +488,19 @@
         ]
       }
     ],
+    "StopFailure": [
+      {
+        "matcher": "rate_limit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I -X utf8 \"$HOME/.claude/hooks/agent-handoff.py\" claude",
+            "async": true,
+            "timeout": 100
+          }
+        ]
+      }
+    ],
     "UserPromptSubmit": [
       {
         "hooks": [

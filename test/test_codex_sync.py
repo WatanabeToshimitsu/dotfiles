@@ -362,7 +362,7 @@ class SyncTest(RepositoryCase):
         self.assertNotIn(b'Host note.', b''.join(out.values()))
 
     def herdr_fixture(self):
-        for name in ('codex/herdr-hooks.json', 'claude/hooks/herdr-session-status.py',
+        for name in ('codex/herdr-hooks.json', *install.HERDR_SCRIPTS,
                      'scripts/codex-sync/generate.py', 'scripts/codex-sync/install.py',
                      'scripts/codex-sync/python-runtime.sh', 'install.sh', 'symlink-manifest.sh'):
             self.put(name, (ROOT / name).read_text())
@@ -413,6 +413,50 @@ class SyncTest(RepositoryCase):
         self.assertFalse(marker.exists())
         self.assertFalse(hooks.exists())
 
+    def test_antigravity_handoff_install_and_uninstall(self):
+        hooks = self.home / '.gemini/config/hooks.json'
+        hooks.parent.mkdir(parents=True)
+        other = {'local': {'Stop': []}}
+        hooks.write_text(json.dumps(other))
+        helper = hooks.parent / 'hooks/herdr-agent-state.sh'
+        command = {'type': 'command', 'command': f"bash '{helper}' session"}
+        kept = dict(other, herdr={'PreInvocation': [command]})
+        (self.home / 'native.json').write_text(json.dumps(kept))
+        for name in ('agy', 'herdr'):
+            cli = self.home / name
+            cli.write_text("""#!/bin/sh
+case "$*" in
+  "integration install antigravity-cli")
+    mkdir -p "$HOME/.gemini/config/hooks"
+    echo "#!/bin/sh" > "$HOME/.gemini/config/hooks/herdr-agent-state.sh"
+    cp "$HOME/native.json" "$HOME/.gemini/config/hooks.json" ;;
+  *) exit 1 ;;
+esac
+""")
+            cli.chmod(0o755)
+
+        def run(script, *args, check=True):
+            return subprocess.run(['bash', str(ROOT / script), *args], capture_output=True, check=check,
+                                  env={'HOME': str(self.home), 'PATH': f'{self.home}:{os.environ["PATH"]}'})
+
+        run('install.sh', '--symlinks-only')
+        wanted = json.loads((ROOT / 'gemini/antigravity-hooks.json').read_bytes())
+        self.assertEqual(json.loads(hooks.read_bytes()), dict(kept, **wanted))
+        first = hooks.read_bytes()
+        run('install.sh', '--symlinks-only')
+        run('uninstall.sh', '--dry-run')
+        self.assertEqual(hooks.read_bytes(), first)
+        run('uninstall.sh')
+        self.assertEqual(json.loads(hooks.read_bytes()), kept)
+        helper.write_text('')
+        self.assertNotEqual(run('install.sh', '--symlinks-only', check=False).returncode, 0)
+        self.assertEqual(json.loads(hooks.read_bytes()), kept)
+        helper.unlink()
+        for invalid in (json.dumps(kept), '{"herdr":null}', '{"agent-handoff":{}}', '{"x":0,"x":1}', '['):
+            hooks.write_text(invalid)
+            self.assertNotEqual(run('install.sh', '--symlinks-only', check=False).returncode, 0)
+            self.assertEqual(hooks.read_text(), invalid)
+
     def test_herdr_keeps_preexisting_hooks_and_rejects_unsafe_files(self):
         hooks = self.herdr_fixture()
         self.assertNotIn('.codex/hooks.json', install.plan(self.root, self.home)['changes'])
@@ -420,6 +464,9 @@ class SyncTest(RepositoryCase):
         link = self.home / ('.' + script)
         link.parent.mkdir(parents=True)
         link.symlink_to(self.root / script)
+        with self.assertRaisesRegex(ValueError, 'incomplete Herdr links'):
+            install.plan(self.root, self.home)
+        (link.parent / 'agent-handoff.py').symlink_to(self.root / 'claude/hooks/agent-handoff.py')
         hooks.parent.mkdir()
         hooks.symlink_to(self.home / 'other')
         with self.assertRaises(ValueError):
@@ -713,6 +760,15 @@ class RegressionTest(RepositoryCase):
             path = self.root / 'scripts/codex-sync' / name
             path.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(SCRIPTS / name, path)
+        self.put(install.HERDR_SCRIPTS[0], (ROOT / install.HERDR_SCRIPTS[0]).read_text())
+        existing = self.home / '.claude/hooks/herdr-session-status.py'
+        existing.parent.mkdir(parents=True)
+        existing.symlink_to(self.root / 'claude/hooks/herdr-session-status.py')
+        helper = self.home / '.gemini/config/hooks/herdr-agent-state.sh'
+        helper.parent.mkdir(parents=True)
+        helper.write_text('#!/bin/sh\n')
+        command = {'type': 'command', 'command': f"bash '{helper}' session"}
+        (helper.parent.parent / 'hooks.json').write_text(json.dumps({'herdr': {'PreInvocation': [command]}}))
         updater = self.root / '.shell-utils/dotfiles-update'
         updater.parent.mkdir()
         shutil.copyfile(ROOT / '.shell-utils/dotfiles-update', updater)
@@ -726,9 +782,12 @@ class RegressionTest(RepositoryCase):
         git(author, 'config', 'user.name', 'Fixture author')
         git(author, 'config', 'user.email', 'author@example.invalid')
         git(author, 'config', 'commit.gpgsign', 'false')
+        for name in ('scripts/install-handoff.py', 'gemini/antigravity-hooks.json', install.HERDR_SCRIPTS[1], install.HERDR):
+            (author / name).parent.mkdir(exist_ok=True, parents=True)
+            shutil.copyfile(ROOT / name, author / name)
         (author / 'claude/CLAUDE.md').write_text('# Merged upstream instructions\n')
         generate.write(author, generate.build(author))
-        git(author, 'add', 'claude/CLAUDE.md', 'codex/generated')
+        git(author, 'add', 'claude', 'codex', 'gemini', 'scripts')
         git(author, 'commit', '-qm', 'Reviewed upstream update')
         git(author, 'push', '-q', 'origin', 'main')
         private_settings = '{"language":"Japanese","model":"local-only-choice"}\n'
@@ -746,7 +805,18 @@ class RegressionTest(RepositoryCase):
         self.assertEqual((self.root / 'claude/settings.json').read_text(), private_settings)
         self.assertEqual(hook.read_bytes(), original_hook)
         self.assertEqual(marker.read_text(), 'preserved')
+        handoff = existing.with_name('agent-handoff.py')
+        self.assertTrue(handoff.is_symlink())
+        self.assertTrue(handoff.samefile(self.root / 'claude/hooks/agent-handoff.py'))
+        self.assertIn('agent-handoff.py', (self.home / '.codex/hooks.json').read_text())
         self.assertEqual(install.plan(self.root, self.home)['changes'], [])
+
+        handoff.unlink()
+        git(self.root, 'commit', '--allow-empty', '-qm', 'Unmerged local commit')
+        refused = subprocess.run(['bash', str(self.home / '.shell-utils/dotfiles-update')],
+                                 env=dict(os.environ, HOME=str(self.home)), capture_output=True)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertFalse(handoff.is_symlink())
 
     def test_removing_and_renaming_skills_updates_only_owned_links(self):
         self.merged()

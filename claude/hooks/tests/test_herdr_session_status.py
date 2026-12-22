@@ -336,7 +336,7 @@ class HerdrSessionStatusTest(unittest.TestCase):
                 group, = hooks[event]
                 if event == "SessionStart":
                     self.assertTrue(matcher_selects(group.get("matcher"), "startup"))
-                handler, = group["hooks"]
+                handler, = [h for h in group["hooks"] if "herdr-session-status.py" in h["command"]]
                 calls = self.run_hook(hook_event_name=event, command=["sh", "-c", handler["command"]])
                 status = self.status(calls, ("workspace", "w1"))
                 self.assertEqual(status["task"], "PR の差分を見て、マージし" if event == "Stop" else "")

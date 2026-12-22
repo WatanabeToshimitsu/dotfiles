@@ -1,0 +1,161 @@
+from datetime import datetime, timedelta, timezone
+import json
+import os
+from pathlib import Path
+import runpy
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+SCRIPT = Path(__file__).resolve().parents[1] / "agent-handoff.py"
+hook = runpy.run_path(str(SCRIPT))
+main = hook["handoff"]
+PROMPT = "Fix the broken parser without pushing."
+LIMIT = "You've hit your weekly limit · resets Thursday"
+
+
+class Handoff(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        home = Path(tmp.name).resolve()
+        self.root = home / "repo"
+        self.root.mkdir()
+        self.git("init", "-q")
+        self.enterContext(patch.dict(os.environ, HOME=str(home), HERDR_ENV="1",
+                                     HERDR_SOCKET_PATH="/tmp/test.sock", HERDR_PANE_ID="p1",
+                                     CODEX_HOME=str(self.root / ".codex"), AGENT_HANDOFF_CHILD=""))
+        self.pane = dict(pane_id="p1", workspace_id="w1", cwd=str(self.root), agent="claude",
+                         agent_session=dict(value="s1"), agent_status="idle")
+        self.panes = [self.pane]
+        self.log = home / ".claude/projects/project/s1.jsonl"
+        self.log.parent.mkdir(parents=True)
+        self.log.write_text(json.dumps(dict(type="user", uuid="u1", message=dict(content=PROMPT))) + "\n")
+        with self.log.open("a") as stream:
+            print(json.dumps(dict(type="assistant", message=dict(content="private output"),
+                                  isApiErrorMessage=True, error="rate_limit")), file=stream)
+        self.failure = dict(hook_event_name="StopFailure", error="rate_limit", session_id="s1",
+                            last_assistant_message=LIMIT, transcript_path=str(self.log), cwd=str(self.root))
+        self.sent = []
+        self.enterContext(patch.dict(main.__globals__, rpc=self.rpc, launch=self.launch,
+                                     destination=lambda source: ("codex", "test-model")))
+
+    def git(self, *args):
+        subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True)
+
+    def launch(self, target, model, pane, name):
+        self.panes[-1]["agent"] = hook["AGENTS"][target][0]
+
+    def rpc(self, method, **params):
+        if method == "pane.list":
+            return {"panes": self.panes}
+        if method == "tab.create":
+            self.assertEqual(params["cwd"], str(self.root))
+            self.assertEqual(params["env"]["AGENT_HANDOFF_CHILD"], "1")
+            self.panes.append(dict(self.pane, pane_id="p2", agent="codex", agent_session=None))
+            return {"root_pane": self.panes[-1]}
+        self.assertEqual(method, "agent.prompt")
+        self.sent.append(params["text"])
+        return {}
+
+    def test_claude_limit_once_without_history(self):
+        main("claude", self.failure)
+        main("claude", self.failure)
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn(PROMPT, self.sent[0])
+        self.assertNotIn("private output", self.sent[0])
+
+    def test_tool_denial_does_not_transfer(self):
+        rows = self.log.read_text().splitlines()
+        denied = dict(type="user", message=dict(content=[dict(type="tool_result", is_error=True)]))
+        self.log.write_text("\n".join([rows[0], json.dumps(denied), rows[1]])+"\n")
+        main("claude", self.failure)
+        self.assertFalse(self.sent)
+        mixed = dict(type="user", message=dict(content=[dict(type="tool_result"), dict(type="text", text="Stop")]))
+        self.log.write_text("\n".join([rows[0], json.dumps(mixed), rows[1]])+"\n")
+        main("claude", self.failure)
+        self.assertFalse(self.sent)
+
+    def test_exclusion_covers_linked_worktree(self):
+        self.git("-c", "user.name=test", "-c", "user.email=test@example.invalid",
+                 "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", "initial")
+        self.git("worktree", "add", "--detach", "copy")
+        self.git("config", "--local", "agentHandoff.disabled", "true")
+        self.assertFalse(hook["enabled"](self.root / "copy"))
+        main("claude", self.failure)
+        self.assertEqual(len(self.panes), 1)
+
+    def test_no_transfer(self):
+        for change in [dict(error="authentication_failed"), dict(last_assistant_message="429 Too Many Requests"),
+                       dict(last_assistant_message="You’ve hit your rate limit · resets in 30 seconds"),
+                       dict(agent_id="child"), dict(permission_mode="plan"), dict(hook_event_name="Stop")]:
+            main("claude", dict(self.failure, **change))
+        with patch.dict(os.environ, AGENT_HANDOFF_CHILD="1"):
+            main("claude", self.failure)
+        with patch.dict(main.__globals__, destination=lambda _: None):
+            main("claude", self.failure)
+        self.panes.append(dict(self.pane, pane_id="other", agent_status="working", agent_session=None))
+        main("claude", self.failure)
+        self.panes[-1]["agent"] = None
+        main("claude", self.failure)
+        self.assertEqual(len(self.panes), 2)
+        self.assertFalse(self.sent)
+
+    def test_codex_only_matching_terminal_error(self):
+        self.pane["agent"] = "codex"
+        log = self.root / ".codex/sessions/rollout-test-s1.jsonl"
+        log.parent.mkdir(parents=True)
+        event = dict(hook_event_name="UserPromptSubmit", turn_id="t1", session_id="s1",
+                     prompt=PROMPT, transcript_path=str(log), cwd=str(self.root))
+        start = dict(type="task_started", turn_id="t1")
+        for code in ("rate_limit_exceeded", None, "steered", "usage_limit_exceeded"):
+            end = dict(type="task_complete", turn_id="t1", error=dict(codex_error_info=code))
+            events = [start, end]
+            if code == "steered":
+                end["error"]["codex_error_info"] = "usage_limit_exceeded"
+                events.insert(1, dict(type="user_message", message="stop"))
+            log.write_text("".join(json.dumps(dict(type="event_msg", payload=p))+"\n" for p in events))
+            with patch.dict(main.__globals__, destination=lambda _: ("claude", "fable")):
+                main("codex", event)
+            self.assertEqual(len(self.sent), int(code == "usage_limit_exceeded"))
+
+    def test_gemini_requires_top_level_and_idle(self):
+        self.pane["agent"] = "agy"
+        event = dict(conversationId="s1", rootConversationId="s1", lastUserInput=PROMPT,
+                     hookEventName="Stop", terminationReason="ERROR", fullyIdle=True,
+                     error="You have exhausted your quota on this model.", cwd=str(self.root))
+        for change in [dict(fullyIdle=False), dict(rootConversationId="parent"),
+                       dict(error="429 quota exhausted: requests per minute. Retry in 30 seconds."),
+                       dict(error="Permission denied: quota exhausted for this project."),
+                       dict(error="You have exhausted your quota of requests/min."),
+                       dict(terminationReason="USER_CANCELED"), dict(error="429 Too Many Requests")]:
+            main("gemini", dict(event, **change))
+        self.assertFalse(self.sent)
+        main("gemini", event)
+        self.assertEqual(len(self.sent), 1)
+
+    def test_reject_suspect_requests(self):
+        for text in ("", "ghp_"+"x"*40, "password=example", "user@example.invalid", "x\x1by",
+                     "--password example", "パスワードはテストです", "000-0000-0000",
+                     "APIキーはダミー", "トークンはテストです", "住所はサンプル市"):
+            self.assertFalse(hook["shareable"](text))
+
+    def test_new_turn_or_worktree_change_cancels_delivery(self):
+        existing = self.root / "existing"
+        existing.write_text("initial")
+        def on_launch(*args):
+            existing.write_text("another writer")
+
+        with patch.dict(main.__globals__, launch=on_launch):
+            main("claude", self.failure)
+        self.assertEqual(len(self.panes), 2)
+        self.assertFalse(self.sent)
+
+    def test_gemini_offer_checks_all_windows(self):
+        reset = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+        for value, expected in [(0.25, ("gemini-4-hydrogen-xhigh", 25)), (None, None), (True, None)]:
+            buckets = [dict(remaining_fraction=f, reset_time=reset) for f in (1.0, value)]
+            payload = dict(status="SUCCESS", command=dict(data=dict(groups=[dict(name="Gemini", buckets=buckets)])))
+            with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, stdout=json.dumps(payload))):
+                self.assertEqual(hook["gemini_offer"](), expected)

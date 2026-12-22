@@ -179,18 +179,19 @@ References: [instruction discovery](https://learn.chatgpt.com/docs/agent-configu
 
 Run `bash install.sh` from a fresh main clone. When Herdr or Codex is available,
 the full installer sets up shared instructions and skills on the first run.
-It links `~/.claude/hooks/herdr-session-status.py` and runs Herdr's own
-integration before Codex sync. On a previously linked installation, run
-`bash install.sh --codex-only` after updating main.
+It links the Herdr status and [quota handoff](../docs/herdr.md#automatic-quota-handoff)
+scripts and runs Herdr's own integration before Codex sync. After updating
+main, run `bash install.sh --symlinks-only` before `bash install.sh --codex-only`
+to pick up new scripts.
 
 Sync appends missing groups from [herdr-hooks.json](herdr-hooks.json) to
-`~/.codex/hooks.json` when the script is linked to this checkout. It preserves
+`~/.codex/hooks.json` when both scripts are linked to this checkout. It preserves
 existing hooks and records only its own additions for uninstall. Resolve a
 symlink, invalid JSON or conflicting Herdr command before retrying. Backups
 may include private hook commands. Keep them local.
 
 An explicit `[features] hooks = false` skips Codex hook setup. On each
-machine, inspect the linked script and review SessionStart,
+machine, inspect both scripts and review SessionStart,
 UserPromptSubmit and Stop in Codex `/hooks`. Trust them there and start a new
 session in Herdr. Also review Herdr's own SessionStart command if it is new.
 The installer never grants trust. The first two events

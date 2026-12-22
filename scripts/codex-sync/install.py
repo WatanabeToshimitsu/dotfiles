@@ -23,6 +23,7 @@ BASE = '.codex/dotfiles-sync'
 STATE = BASE + '/state.json'
 HOOKS = '.codex/hooks.json'
 HERDR = 'codex/herdr-hooks.json'
+HERDR_SCRIPTS = ('claude/hooks/herdr-session-status.py', 'claude/hooks/agent-handoff.py')
 BEGIN = '<!-- BEGIN dotfiles Claude sync -->'
 END = '<!-- END dotfiles Claude sync -->'
 
@@ -281,12 +282,13 @@ def plan(root, home, *, preflight=False):
                  'links': links, 'block': block, 'skills': manifest['skills'], 'skipped': skipped,
                  'dependencies': dependencies,
                  'agents_was_absent': state['agents_was_absent'] if state else prior_agents['kind'] == 'absent'}
-    script = 'claude/hooks/herdr-session-status.py'
-    linked = home / ('.' + script)
+    linked = [(home / ('.' + name), root / name) for name in HERDR_SCRIPTS]
     if not enabled:
         if state and state.get('herdr'):
             new_state.update(herdr=state['herdr'], hooks_was_absent=state['hooks_was_absent'])
-    elif HERDR in entries and (preflight or (linked.is_file() and linked.resolve() == root / script)):
+    elif HERDR in entries and (preflight or any(link.is_file() for link, _ in linked)):
+        if not preflight and not all(link.is_file() and link.resolve() == script for link, script in linked):
+            raise ValueError('incomplete Herdr links; run bash install.sh --symlinks-only before Codex sync')
         wanted = json.loads(generate.read(root, HERDR, entries, head))['hooks']
         new_state.update(herdr_hooks(home, state or {}, wanted, operations))
     elif state and state.get('herdr'):
@@ -476,7 +478,7 @@ def main():
                 if backup:
                     print('Applied merged snapshot. Backup: ' + str(backup))
                 if HOOKS in prepared['changes']:
-                    print('Review the three Herdr commands in Codex /hooks before starting a new session.')
+                    print('Review the Herdr commands in Codex /hooks before starting a new session.')
         else:
             for path in globals()[args.command](args.home, args.dry_run):
                 print(args.command + ' ' + path)

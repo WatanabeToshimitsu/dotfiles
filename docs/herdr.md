@@ -45,3 +45,63 @@ using a fingerprint under `$XDG_STATE_HOME/herdr-session-status` (default
 `~/.local/state/herdr-session-status`). A manual name or an older name
 without a matching ownership record stays in place with the goal below it.
 Herdr clears display tokens on restart. The next hook repopulates them.
+
+## Automatic quota handoff
+
+In Herdr, an eligible turn opens one unfocused tab in the same workspace and
+Git working directory. The new CLI receives the latest user request and a
+count of changed paths. It can inspect the checkout under its own permissions.
+Earlier messages, tool output, attachments and approval history are omitted.
+Check the new tab before resuming the original session. The original remains
+open. A handoff tab cannot initiate a second handoff.
+
+**All Git repositories are eligible by default**, including new and private
+ones. The destination provider receives the request and may read project
+files. Text filtering cannot reliably recognize all personal data or secrets.
+To exclude a repository and its linked worktrees, run this inside it before
+starting work:
+
+```sh
+git config --local agentHandoff.disabled true
+```
+
+Remove the exclusion with `git config --local --unset agentHandoff.disabled`.
+This setting is private to the clone. Other clones have separate settings.
+
+### Setup
+
+Use the normal dotfiles install and [Codex sync](../codex/README.md).
+Review the new asynchronous UserPromptSubmit command in Codex `/hooks` and
+start a fresh session. Each CLI needs its matching Herdr session integration.
+For an existing installation, run `bash install.sh --symlinks-only` after
+updating main. With Herdr and `agy` on PATH, setup and `dotfiles-update`
+install the Antigravity integration if missing and add the
+[Stop hook](../gemini/antigravity-hooks.json) to `~/.gemini/config/hooks.json`.
+A partial or conflicting Herdr setup stops installation. Inspect
+`herdr integration status` and any local hooks before repairing the integration
+with `herdr integration install antigravity-cli`. The older Gemini CLI uses a
+separate configuration. Uninstall removes only the Stop
+entry it added and keeps the native Herdr integration. Restart the clients.
+
+### When it switches
+
+- Claude Code needs a StopFailure rate limit with a reset notice and the
+  corresponding failed assistant record.
+- Codex watches the current turn's local transcript for up to one hour.
+  Only a matching task completion with `usage_limit_exceeded` qualifies.
+  Missing transcripts or a changed event format can prevent handoff.
+- Antigravity needs a fully idle top-level Stop with a quota error. Its
+  destination model is `gemini-4-hydrogen-xhigh` and requires `agy usage --json`.
+
+The [hook](../claude/hooks/agent-handoff.py) uses the frontier router's
+reserve and preference rules. A missing quota reading excludes that target.
+Claude needs a status-line sample from the last 15 minutes. A generic 429,
+an ambiguous session, a detected competing writer, a suspicious request or
+a request over 4,000 characters stops transfer. Herdr cannot detect every
+detached job or writer outside its server. Exclude projects with independent
+writers. Empty attempt markers under `~/.local/state/agent-handoff` prevent
+duplicate starts. If startup times out, inspect the tab manually.
+
+To add another client, register its Herdr kind, terminal event reader, quota
+probe and model flag in `AGENTS`, then wire its native hook. Test ordinary
+completion, cancellation, permission failure and exhaustion separately.

@@ -19,6 +19,12 @@
             "type": "command",
             "command": "python3 -I -X utf8 \"$HOME/.claude/hooks/herdr-session-status.py\"",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "python3 -I -X utf8 \"$HOME/.claude/hooks/agent-handoff.py\" codex",
+            "async": true,
+            "timeout": 3700
           }
         ]
       }
