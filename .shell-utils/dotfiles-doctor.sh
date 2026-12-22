@@ -145,7 +145,7 @@ agent_memory_dir() {
 
 # Like read, return the value in REPLY to avoid a subprocess per field.
 read_memory_field() {
-  local key=$2 line metadata='' indent=''
+  local key=$2 line value metadata='' indent=''
   REPLY=
   IFS= read -r line || return 0
   [ "${line%$'\r'}" = --- ] || return 0
@@ -161,13 +161,15 @@ read_memory_field() {
       indent=${line%%[![:space:]]*}
     fi
     [[ "$line" =~ ^[[:space:]]*$key:[[:space:]]*(.*)$ ]] || continue
+    value=${BASH_REMATCH[1]}
     if [ "$key" != review_by ]; then
-      REPLY=${BASH_REMATCH[1]}
+      REPLY=$value
       break
     fi
     # Only a direct child of metadata sets a review date.
     [[ "$metadata" = yes && "$line" = "$indent$key:"* ]] || continue
-    REPLY=${BASH_REMATCH[1]%%[[:space:]]*}
+    [[ "$value" =~ ^([^[:space:]]+)([[:space:]]+#.*)?[[:space:]]*$ ]] || break
+    REPLY=${BASH_REMATCH[1]}
     case "$REPLY" in
       \"*\" | \'*\') REPLY=${REPLY:1:${#REPLY}-2} ;;
     esac

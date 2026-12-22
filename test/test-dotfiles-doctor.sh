@@ -354,6 +354,8 @@ write_memory quoted-future "  review_by: '2026-12-20' # later
 "
 write_memory commented-today '  review_by: 2026-12-03  # today
 '
+write_memory timestamp '  review_by: 2026-12-03 18:00:00 +09:00
+'
 printf -- '---\r\nmetadata:\r\n  review_by: "2026-12-02"\r\n---\r\n' > "$MEMORY_FIXTURE/quoted-crlf.md"
 write_memory unrelated '  plan:
     review_by: 2026-11-01
@@ -370,6 +372,7 @@ assert_contains "memory past its review date: due-state (2026-12-03)" "$review_o
 assert_contains "commented-today (2026-12-03)" "$review_output"
 assert_contains "quoted-crlf (2026-12-02)" "$review_output"
 assert_not_contains "quoted-future" "$review_output"
+assert_not_contains "timestamp" "$review_output"
 assert_not_contains "unrelated" "$review_output"
 assert_not_contains "project-note" "$review_output"
 assert_not_contains "later-state" "$review_output"
