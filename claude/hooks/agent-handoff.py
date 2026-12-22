@@ -29,7 +29,10 @@ def shareable(text):
     if not isinstance(text, str) or not text.strip() or len(text) > 4000:
         return False
     if re.search(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]|\S+@\S+|/(?:Users|home)/|"
-                 r"パスワード|パスフレーズ|暗証番号|秘密鍵|認証コード|トークン|キーは|キー[:：]|(?i:api)[ 　]?キー|"
+                 r"パスワード|パスフレーズ|パスコード|暗証|ワンタイム|秘密鍵|トークン|キーは|キー[:：]|(?i:api)[ 　]?キー|"
+                 r"(?:認証|確認|検証|復旧|ログイン|セキュリティ)(?:用)?(?:コード|番号)|"
+                 r"(?ai:(?<![a-z])(?:[th]?otp|pin(?:code)?|[2m]fa|cvv|pass[ _-]?code|one[ _-]?time[ _-]?(?:code|pin|password)|"
+                 r"(?:verification|authentication|security|recovery|backup|login)[ _-]?code)s?(?![a-z]))|"
                  r"住所|電話番号|氏名|生年月日|メールアドレス|個人情報|顧客情報|シークレット|(?:\d[ ()+-]?){10,}|"
                  r"(?i:bearer\s+|authorization:|pass(?:word|phrase|wd)|credentials?\b|(?:home|street) address|(?:token|secret|(?:api|access|private)[\s_-]*key)"
                  r"(?:\s*['\"]?\s*[:=：]|\s+\S+)|"

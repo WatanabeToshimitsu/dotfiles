@@ -123,12 +123,18 @@ class Handoff(unittest.TestCase):
         self.assertTrue(hook["shareable"](summary))
 
     def test_private_checkpoint_stops_transfer(self):
-        prior = dict(type="assistant", uuid="a0", cwd=str(self.root),
-                     message=dict(content=[dict(type="text", text="目的: 修正 ─ いま: API key: dummy\nユーザーのタスク: なし")]))
-        self.log.write_text(json.dumps(prior) + "\n" + self.log.read_text())
-        main("claude", self.failure)
-        self.assertEqual(len(self.panes), 1)
-        self.assertNotIn("dummy", self.notices[-1])
+        current = self.log.read_text()
+        for marker in ("API key: dummy", "OTP: 000000", "PIN: 0000", "パスコードはダミー",
+                       "確認コードは000000", "one-time code 000000", "認証番号 000000", "otp_code=000000"):
+            with self.subTest(marker=marker):
+                reply = f"目的: 修正 ─ いま: {marker}\nユーザーのタスク: なし"
+                prior = dict(type="assistant", uuid="a0", cwd=str(self.root),
+                             message=dict(content=[dict(type="text", text=reply)]))
+                self.log.write_text(json.dumps(prior) + "\n" + current)
+                main("claude", self.failure)
+                self.assertEqual(len(self.panes), 1)
+                self.assertNotIn(marker, self.notices[-1])
+                self.assertFalse(hook["shareable"](marker))
 
     def test_codex_briefing_only_uses_previous_completed_turn(self):
         self.pane["agent"] = "codex"
