@@ -1,6 +1,6 @@
 ---
 name: delivery-workflow
-description: Implement, test, commit, push, or prepare a pull request for a repository change. Use when the user asks to build, fix, refactor, deliver code, or plan scheduled or repeated repository work.
+description: Build, fix, refactor, test or deliver code with or without a PR. Use for commits, pushes, pull requests, worker selection, delegation and scheduled or repeated repository work.
 ---
 
 # Delivery Workflow

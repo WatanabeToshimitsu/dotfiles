@@ -8,8 +8,7 @@
 - The user gives standing approval to pass repository contents, private repositories included, to other agents for collaboration and review. Never pass secrets or personal data.
 - Never print, log or hand on secrets or personal data. Call `op` by its bare name and pipe secrets straight to their consumer.
 - Never evade a permission or sandbox denial through another command, route or agent. Report the blocker.
-- For implementation, even without a PR, and before opening a PR, follow `delivery-workflow`. For experiments, follow `review-ml-results`.
-- Before substantial delegation, use [worker selection](skills/delivery-workflow/references/invocation.md#worker-selection). Keep the current lead and honor explicit model choices.
+- Before a PR, follow `delivery-workflow`.
 - On a claude.ai subscription, state Claude usage as shares of the 5-hour and weekly limits, not in USD, not even as a reference figure; keep USD only for separately billed work.
 - Before costly work such as an agent fan-out or batched `claude -p` runs, run `python3 ~/.claude/hooks/plan-budget.py check --usd <estimate>` and ask when it says ask.
 - After compaction or when picking up another session's work, do not redo work recorded as verified; recheck only the claims the next action depends on.

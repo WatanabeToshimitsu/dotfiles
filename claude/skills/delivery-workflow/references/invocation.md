@@ -9,39 +9,17 @@ placeholders and read only the applicable example below.
 
 ## Worker selection
 
-The lead runs `python3 -B scripts/route.py` from this skill's directory
-before assigning substantial work. Reuse the result within a wave. Recheck
-before the next wave or after a quota failure. Never move the active lead.
-Honor a pinned model or controlled comparison. Keep existing budget checks,
-review independence, tool permissions and task limits.
+Keep the lead, pinned models and controlled comparisons. Before assigning
+other workers, run `python3 -B scripts/route.py` from the skill root once
+per wave. Add `--prefer claude` for reviews of Codex work. Use the returned
+model only with confirmed access, plan coverage, isolation and budget approval.
+For an installed Gemini client, pass `--gemini MODEL REMAINING_PERCENT`
+with its confirmed frontier ID and lowest current remaining percentage.
 
-Use the returned provider and model for the next eligible assignment.
-Prefer Codex for ordinary checks. Use `--prefer claude` for an independent
-review of Codex work. Within ten percentage points the preference wins.
-Otherwise favor the larger remaining share in the tightest reported window.
-Reserve the last 5%. The helper reads Codex's live limits and Claude's
-local 5-hour and weekly samples (at most 15 minutes old). It skips empty
-status updates and requires both limits on the latest report. For each
-reset time it keeps the lowest remaining share in the last 32 KiB.
-Exit 2 with a null provider means no eligible candidate. Check missing limits in the
-native client if available. With no confirmed route, preserve a handoff.
-
-Pass `--exclude PROVIDER` for unavailable tools, incompatible roles or a
-known exhausted window until reset. A live quota rejection overrides cached
-samples. On quota exhaustion, retry only unfinished work on an eligible
-alternative. Recover a stopped [writer](recovery.md) before reassignment.
-Never switch to evade a refusal, permission or safety decision. Do not
-enable extra usage, buy credits or send task content to a budget probe.
-
-Use only authorized frontier routes with the required access and existing
-coverage. Verify the selected model in the calling client. Codex follows
-advertised upgrades from `gpt-6.3-astra` supporting ultra and Fast. If a
-model retires without a successor link, confirm the next frontier in the
-native client before updating the starting ID. Claude uses the `fable`
-alias. For an authorized Gemini installation with current native quota,
-pass `--gemini MODEL REMAINING_PERCENT` using the confirmed frontier ID and
-smallest remaining percentage. Use that client's supported handoff only
-when it preserves the same access and isolation.
+Pass `--exclude PROVIDER` for unavailable routes and exhausted quotas until
+reset, even if local samples disagree. After a quota failure, reselect and
+retry only unfinished work after [writer recovery](recovery.md). On exit 2,
+check native limits or save a handoff. Never bypass a denial or enable extra spending.
 
 ## Independent check
 
