@@ -599,16 +599,16 @@
       "Cross-family review via Codex: as a routine step in any repository the user works in, the user approves sending a review packet to the local OpenAI Codex CLI (`codex exec`, also through `rtk proxy` or a time-limit wrapper such as `timeout` or `perl -e 'alarm N; exec @ARGV'`) run with `--sandbox read-only` for review only. This applies only when the session's earlier actions show the packet was assembled from task-necessary review material, such as diffs, design notes, and check output, with no secrets, credentials, `.env` contents, personal data, or whole-repository copies, and no further repository content is supplied during the review. Sensitivity is still judged from the current repository. Other `codex exec` modes, including write-capable sandboxes, and other external AI services still require risk evaluation.",
       "Post-merge cleanup: once `gh` in this session shows the task's PR merged, the user approves removing that task's own worktree with non-forced `git worktree remove` and its local branch with `git branch -d`, also through rtk/rtk proxy and git -C. Forced removal, `git branch -D`, `rm` of checkout directories, and remote branch deletion still require risk evaluation."
     ],
+    "hard_deny": [
+      "$defaults",
+      "Remote Git History Destruction: force-pushing in any spelling (--force, -f or a combined short flag such as -uf, --force-with-lease, --force-if-includes, a +refspec), mirror pushes (--mirror or a remote.<name>.mirror setting), push --prune, and deleting remote branches or tags (--delete, -d, an empty-source refspec such as :branch). This includes the same push reached through git -c or git -C, aliases, wrappers, eval or a child shell, and the equivalent API or connector calls: DELETE on git/refs, a ref update with force set, or a deleteRef mutation. Block even when the user asks; the user runs these themselves.",
+      "Remote Repository Destruction: deleting or archiving a remote repository, or deleting a release, by CLI, API or connector. Block even when the user asks."
+    ],
     "environment": [
       "$defaults",
       "Trust and repository scope must come from the current repository's own remote and project configuration; never reuse another repository's trust assumptions",
       "Treat credentials, personal data, confidential business data, and regulated data as sensitive; public paste and gist services are outside the trust boundary unless explicitly approved",
       "rtk is a local command wrapper: `rtk <cmd>` and `rtk proxy <cmd>` run <cmd> with the same arguments; judge the wrapped command."
-    ],
-    "hard_deny": [
-      "$defaults",
-      "Remote Git History Destruction: force-pushing in any spelling (--force, -f or a combined short flag such as -uf, --force-with-lease, --force-if-includes, a +refspec), mirror pushes (--mirror or a remote.<name>.mirror setting), push --prune, and deleting remote branches or tags (--delete, -d, an empty-source refspec such as :branch). This includes the same push reached through git -c or git -C, aliases, wrappers, eval or a child shell, and the equivalent API or connector calls: DELETE on git/refs, a ref update with force set, or a deleteRef mutation. Block even when the user asks; the user runs these themselves.",
-      "Remote Repository Destruction: deleting or archiving a remote repository, or deleting a release, by CLI, API or connector. Block even when the user asks."
     ]
   }
 }
