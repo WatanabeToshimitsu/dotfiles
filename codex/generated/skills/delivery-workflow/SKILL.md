@@ -1,6 +1,6 @@
 ---
 name: delivery-workflow
-description: Implement, test, commit, push, or prepare a pull request for a repository change. Use when the user asks to build, fix, refactor, deliver code, or plan scheduled or repeated repository work.
+description: Build, fix, refactor, test or deliver code with or without a PR. Use for commits, pushes, pull requests, worker selection, delegation and scheduled or repeated repository work.
 ---
 
 # Delivery Workflow
@@ -156,7 +156,7 @@ Share only authorized inputs, never secrets, personal data or raw logs.
   Test a counterexample or alternative explanation. Compare with the
   author's evidence after forming an independent assessment.
 
-Use separate workers for risky or multi-component changes. For one narrow
+Use separate workers for risky or multi-component changes. For one low-risk, narrow
 change, one non-author can do both, recording the end-to-end result before
 reading the diff or the proposed conclusion.
 
@@ -174,8 +174,9 @@ earlier for a tighter limit or no progress. Report what remains blocked.
 
 ### Reviewers
 
-For B and D prefer an other-family frontier reviewer, otherwise a same-family
-non-author frontier model and say so. Supply criteria, evidence and range.
+Use [worker selection](references/invocation.md#worker-selection) for substantial
+delegation, including verification. For B and D prefer a non-author from
+another family. Disclose a same-family fallback. Supply criteria, evidence and range.
 Only findings demonstrated by a run block as defects. Ask about the rest.
 On unavailability or timeout try the next authorized non-author frontier
 model. With none left, report `not run`.
