@@ -1,0 +1,274 @@
+#!/usr/bin/env python3
+"""Take Japanese voice turns with the Claude and Codex agents in this Herdr server."""
+
+from collections import Counter
+from dataclasses import dataclass
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import select
+import socket
+import subprocess
+import sys
+import time
+
+
+def rpc(method, **params):
+    with socket.socket(socket.AF_UNIX) as client:
+        client.settimeout(3)
+        client.connect(os.environ["HERDR_SOCKET_PATH"])
+        data = dict(id="talk", method=method, params=params)
+        client.sendall(json.dumps(data).encode() + b"\n")
+        with client.makefile("rb") as stream:
+            reply = json.loads(stream.readline(4 * 1024 * 1024))
+    if reply.get("id") != "talk" or "result" not in reply:
+        raise OSError("Herdr request failed")
+    return reply["result"]
+
+
+def say(text):
+    # Disable embedded speech commands in agent-supplied text.
+    text = text.replace("[", " ").replace("]", " ")
+    subprocess.run(["/usr/bin/say", "-v", "Kyoko"], input=text, text=True, check=True, timeout=120)
+
+
+def listen():
+    source = Path(__file__).resolve().parents[1] / "scripts/herdr-listen.swift"
+    result = subprocess.run(["/usr/bin/swift", str(source)], stdout=subprocess.PIPE,
+                            text=True, check=True, timeout=60)
+    return result.stdout.strip().replace("\u3000", " ")
+
+
+def command(text):
+    return text.strip(" 。、.！!？?")
+
+
+@dataclass(frozen=True)
+class Turn:
+    session: str
+    terminal: str
+    pane: str
+    kind: str
+    seq: int
+    goal: str
+    task: str
+    status: str
+    summary: str
+    available: bool
+
+    @property
+    def request(self):
+        # A move changes the destination, but should not undo a deferral.
+        return self.session, self.terminal, self.seq, self.task, self.summary, self.status == "blocked"
+
+    @property
+    def name(self):
+        return "クロード" if self.kind == "claude" else "コーデックス"
+
+
+def sessions():
+    agents = rpc("agent.list")["agents"]
+    counts = Counter((a.get("agent_session") or {}).get("value") for a in agents)
+    for a in agents:
+        ref = a.get("agent_session") or {}
+        sid, kind = ref.get("value"), a.get("agent")
+        if (kind not in ("claude", "codex") or ref.get("kind") != "id"
+                or ref.get("agent") != kind or not sid or counts[sid] != 1):
+            continue
+        available = not a.get("launch_pending") and a.get("interactive_ready") is not False
+        tokens = a.get("tokens") or {}
+        question = "".join(tokens.get(k, "") for k in ("task", "task2", "task3"))
+        status = a["agent_status"]
+        yield Turn(sid, a["terminal_id"], a["pane_id"], kind, a["state_change_seq"],
+                   tokens.get("goal", ""), question, "idle" if status == "done" else status,
+                   tokens.get("now", ""), available)
+
+
+SGR = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def empty_prompt(turn):
+    read = rpc("agent.read", target=turn.pane, source="visible", lines=10,
+               format="ansi", strip_ansi=False)["read"]
+    # shortcut: recognize only known empty CLI composers, recheck on CLI layout changes
+    marker = "❯" if turn.kind == "claude" else "›"
+    # A yes/no dialog can coexist with the old composer until detection catches up.
+    choices = r"\b(?:y(?:es)?\s*/\s*n(?:o)?|n(?:o)?\s*/\s*y(?:es)?)\b"
+    if re.search(choices, SGR.sub("", read["text"]), re.I):
+        return False
+    lines = read["text"].splitlines()
+    for i in reversed(range(len(lines))):
+        line = SGR.sub("", lines[i]).strip()
+        if not line.startswith(marker):
+            continue
+        if line != marker:
+            # Codex renders its placeholder dim and typed input at normal intensity.
+            if turn.kind != "codex" or not re.fullmatch(
+                    r"(?:\s|\x1b\[[0-9;]*m)*›(?:\s|\x1b\[0m)*\x1b\[2m[^\x1b]+\x1b\[0m\s*", lines[i]):
+                return False
+        if i + 1 < len(lines) and re.fullmatch("[─━]{4,}", SGR.sub("", lines[i + 1]).strip()):
+            return read["text"]
+        return False
+    return False
+
+
+class Hub:
+    def __init__(self):
+        self.pending = {}
+        self.muted = set()
+        self.awaiting = {}
+        self.quiet_until = 0
+
+    def step(self, manual=False):
+        active = [t for t in sessions() if t.session not in self.muted]
+        current = {t.request: t for t in active}
+        self.pending = {key: due for key, due in self.pending.items() if key in current}
+        live = {(t.session, t.terminal) for t in active}
+        self.awaiting = {k: v for k, v in self.awaiting.items() if k in live}
+        for turn in active:
+            key = (turn.session, turn.terminal)
+            previous = self.awaiting.get(key)
+            if turn.status == "working" or (previous and turn.request == previous.request):
+                continue
+            follow_up = previous and turn.status == "idle" and (turn.task or turn.summary)
+            if turn.task or turn.status == "blocked" or follow_up:
+                self.pending.setdefault(turn.request, 0)
+                self.awaiting.pop(key, None)
+        if manual:
+            self.choose(active)
+            return
+        now = time.monotonic()
+        if now < self.quiet_until:
+            return
+        for request, due in self.pending.items():
+            turn = current[request]
+            waiting = turn.status == "blocked" or (turn.available and turn.status in ("idle", "unknown"))
+            if due <= now and waiting:
+                self.converse(turn)
+                return
+
+    def choose(self, active):
+        ready = [t for t in active if t.available and t.status in ("idle", "unknown")]
+        if not ready:
+            say("いま話せる相手はいません。")
+            return
+        say("。".join(f"{i}番、{t.name}、{t.goal[:40]}" for i, t in enumerate(ready, 1))
+            + "。番号をどうぞ。")
+        choice = command(listen())
+        if choice in ("音声停止", "音声を止めて"):
+            raise SystemExit
+        choice = choice.translate(str.maketrans("一二三四五六七八九", "123456789"))
+        for i, turn in enumerate(ready, 1):
+            if choice in (str(i), f"{i}番"):
+                self.converse(turn, selected=True)
+                return
+
+    def control(self, turn, words):
+        key = command(words)
+        if key in ("音声停止", "音声を止めて"):
+            raise SystemExit
+        if key == "この人は外して":
+            self.muted.add(turn.session)
+        elif key == "終わり":
+            self.pending[turn.request] = float("inf")
+        elif key in ("あとで", "後で", "次", "次の人", "次の人で"):
+            if turn.request in self.pending:
+                del self.pending[turn.request]
+                self.pending[turn.request] = time.monotonic() + (60 if key.startswith("次") else 600)
+        else:
+            return False
+        return True
+
+    def converse(self, turn, selected=False):
+        if not selected:
+            reason = "確認待ちの表示があります" if turn.task or turn.status == "blocked" else "返事が来ました"
+            say(f"{turn.name}、{reason}。今、お話いいですか？")
+            reply = listen()
+            if self.control(turn, reply):
+                return
+            if command(reply) not in ("どうぞ", "いいよ", "はい", "オーケー", "OK"):
+                self.quiet_until = time.monotonic() + 60
+                return
+        if turn not in sessions():
+            return
+        if turn.status == "blocked":
+            say("確認画面が開いています。画面で対応してください。")
+            self.pending[turn.request] = time.monotonic() + 300
+            return
+        prompt = self.ready(turn)
+        if not prompt:
+            return
+        say(f"{turn.name}、{turn.goal}。{turn.task or turn.summary or 'ご用件をどうぞ。'}")
+        answer = listen()
+        if self.control(turn, answer):
+            return
+        if (not answer or not answer.isprintable() or len(answer) > 280
+                or answer.startswith(("/", "!", "$")) or "[" in answer or "]" in answer):
+            say("回答を確認できませんでした。")
+            self.quiet_until = time.monotonic() + 60
+            return
+        if turn not in sessions():
+            return
+        say(f"{turn.name}に「{answer}」と伝えます。よければ、送信とお答えください。")
+        confirm = listen()
+        if self.control(turn, confirm):
+            return
+        if command(confirm) != "送信":
+            say("取り消しました。")
+            self.quiet_until = time.monotonic() + 30
+            return
+        if not self.ready(turn, prompt):
+            return
+        # A timeout can mean the prompt already arrived. Never retry it.
+        result = rpc("agent.prompt", target=turn.pane, text=answer)
+        if result.get("type") != "agent_prompted":
+            raise OSError("Unknown submission state")
+        self.pending.pop(turn.request, None)
+        self.awaiting[turn.session, turn.terminal] = turn
+        say("送りました。")
+
+    def ready(self, turn, original=None):
+        if turn.status == "unknown":
+            state = rpc("agent.explain", target=turn.pane)["explain"]
+            if state.get("state") != "idle" or not state.get("visible_idle"):
+                self.pending[turn.request] = time.monotonic() + 60
+                say("入力待ちか確認できません。画面をご確認ください。")
+                return False
+        prompt = empty_prompt(turn)
+        if not prompt or (original is not None and original != prompt) or turn not in sessions():
+            self.pending[turn.request] = time.monotonic() + 60
+            say("入力欄かセッションが変わりました。画面をご確認ください。")
+            return False
+        return prompt
+
+
+def main():
+    if len(sys.argv) != 1:
+        sys.exit("Usage: herdr-talk")
+    if os.environ.get("HERDR_ENV") != "1" or not os.environ.get("HERDR_SOCKET_PATH"):
+        sys.exit("Run herdr-talk in a dedicated Herdr pane.")
+    with open(__file__, "rb") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            sys.exit("herdr-talk is already running.")
+        print("音声待機中。Enter で相手を選択、Ctrl+C で終了。", flush=True)
+        print("「どうぞ」で聞く → 回答 → 復唱後に「送信」。あとで／次の人／終わり／この人は外して／音声停止", flush=True)
+        hub = Hub()
+        while True:
+            hub.step()
+            if select.select([sys.stdin], [], [], 2)[0]:
+                if not sys.stdin.readline():
+                    break
+                hub.step(manual=True)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        pass
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        sys.exit("Voice session stopped. Check Herdr and audio before trying again. No automatic resend.")
