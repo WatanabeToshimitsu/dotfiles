@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Move a quota-stopped Herdr turn to one fresh agent in the same worktree."""
 
+from contextlib import suppress
 from datetime import datetime, timezone
 import fcntl
 import hashlib
@@ -83,8 +84,10 @@ def claude(data):
                             and (block["name"] in ("Agent", "Task") or block["input"].get("run_in_background")
                                  or BACKGROUND.search(block["input"].get("command", "")))):
                         prompt = None
-    if failed and turn and isinstance(prompt, str) and not prompt.lstrip().startswith("<"):
-        return turn, prompt
+    if failed:
+        if turn and isinstance(prompt, str) and not prompt.lstrip().startswith("<"):
+            return turn, prompt
+        return None, None
 
 
 def codex(data):
@@ -93,7 +96,7 @@ def codex(data):
     base = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
     path = transcript(data, base / "sessions")
     turn = data["turn_id"]
-    active = limited = False
+    active = limited = blocked = False
     # UserPromptSubmit runs asynchronously. Never infer failure from silence or a 429.
     deadline = time.monotonic() + 3600
     with path.open("rb") as stream:
@@ -108,7 +111,7 @@ def codex(data):
                 stream.seek(pos)
                 if limited:
                     if not line:
-                        return turn, data["prompt"]
+                        return turn, None if blocked else data["prompt"]
                     return
                 time.sleep(1)
                 continue
@@ -132,11 +135,11 @@ def codex(data):
                 if kind in ("function_call", "custom_tool_call"):
                     if (payload["name"] in ("spawn_agent", "followup_task", "request_permissions")
                             or BACKGROUND.search(payload.get("input", "") + payload.get("arguments", ""))):
-                        return
+                        blocked = True
                 elif kind in ("function_call_output", "custom_tool_call_output"):
                     if re.search(r"\b(?:rejected|denied)\b|blocked by policy|not permitted|running with session ID",
                                  str(payload.get("output", "")), re.I):
-                        return
+                        blocked = True
 
 
 def gemini(data):
@@ -218,15 +221,34 @@ def launch(target, model, pane, name):
         raise ValueError
 
 
-def source_pane(source, session, root, cwd, destination_id=None, kind=None):
-    panes = rpc("pane.list")["panes"]
+def session_pane(source, session, cwd, panes):
     matches = [p for p in panes if (p.get("agent_session") or {}).get("value") == session]
     if len(matches) != 1:
         return
     pane = matches[0]
     if (pane["agent"] != AGENTS[source][0] or pane["pane_id"] != os.environ["HERDR_PANE_ID"]
-            or pane["agent_status"] not in ("idle", "done")
             or Path(pane.get("foreground_cwd") or pane["cwd"]).resolve() != cwd):
+        return
+    return pane
+
+
+def announce(source, session, cwd, message, *, pending=False):
+    # Display only. Never write a message into the stopped CLI's input buffer.
+    with suppress(*ERRORS):
+        pane = session_pane(source, session, cwd, rpc("pane.list")["panes"])
+        if not pane:
+            return
+        with suppress(*ERRORS):
+            rpc("pane.report_metadata", pane_id=pane["pane_id"], source="dotfiles:handoff",
+                tokens={"dotfiles_handoff": message}, ttl_ms=90000 if pending else 300000)
+        if not pending:
+            rpc("notification.show", title=f"{source.title()} の利用上限", body=message)
+
+
+def source_pane(source, session, root, cwd, destination_id=None, kind=None):
+    panes = rpc("pane.list")["panes"]
+    pane = session_pane(source, session, cwd, panes)
+    if not pane or pane["agent_status"] not in ("idle", "done"):
         return
     if destination_id and not any(
             p["pane_id"] == destination_id and p.get("agent") == kind and p["agent_status"] in ("idle", "done")
@@ -266,7 +288,7 @@ def snapshot(root, log):
 
 def handoff(source, data):
     if (os.environ.get("HERDR_ENV") != "1" or not os.environ.get("HERDR_PANE_ID")
-            or not os.environ.get("HERDR_SOCKET_PATH") or os.environ.get("AGENT_HANDOFF_CHILD")
+            or not os.environ.get("HERDR_SOCKET_PATH")
             or data.get("agent_id") or data.get("permission_mode") in ("plan", "dontAsk", "bypassPermissions")
             or not data.get("cwd") or not Path(data["cwd"]).is_absolute()):
         return
@@ -277,9 +299,15 @@ def handoff(source, data):
     if not session:
         return
     request = AGENTS[source][1](data)
-    if not request or not shareable(request[1]):
+    if not request:
+        return
+    if os.environ.get("AGENT_HANDOFF_CHILD"):
+        announce(source, session, cwd, "再引き継ぎなし。利用枠の回復後にこのタブで再開してください")
         return
     turn, prompt = request
+    if not turn or not shareable(prompt):
+        announce(source, session, cwd, "上限・未送信。依頼内容と権限を確認してください")
+        return
     root = Path(os.fsdecode(git(cwd, "rev-parse", "--show-toplevel"))).resolve(strict=True)
     log = data.get("transcript_path") or data.get("transcriptPath")
 
@@ -288,13 +316,22 @@ def handoff(source, data):
     key = hashlib.sha256(json.dumps([source, session, turn, prompt]).encode()).hexdigest()
     receipt = state / key
     fd = os.open(root, os.O_RDONLY)
+    notice = None
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if not receipt.exists():
+                notice = "別の引き継ぎが進行中。再送前にタブを確認してください"
+            return
         if receipt.exists():
             return
+        notice = "上限・未送信。作業状況を確認してください"
         before = snapshot(root, log)
+        announce(source, session, cwd, "上限・引き継ぎ先を確認中。再送せずお待ちください", pending=True)
         offer = destination(source)
         if not offer:
+            notice = "上限・未送信。利用枠の回復後に元のタブで再開してください"
             return
         pane = source_pane(source, session, root, cwd)
         if not pane or before != snapshot(root, log) or not enabled(cwd):
@@ -302,22 +339,30 @@ def handoff(source, data):
         target, model = offer
         receipt.touch(mode=0o600, exist_ok=False)
         name = "handoff-" + key[:12]
-        child = rpc("tab.create", workspace_id=pane["workspace_id"], cwd=str(cwd), focus=False,
+        label = f"引継ぎ {target.title()} {key[:4]}"
+        notice = "未送信。新しいタブがないか確認してください"
+        child = rpc("tab.create", workspace_id=pane["workspace_id"], cwd=str(cwd), focus=False, label=label,
                     env={"AGENT_HANDOFF_CHILD": "1"})["root_pane"]
         if child["workspace_id"] != pane["workspace_id"] or Path(child["cwd"]).resolve() != cwd:
             return
+        notice = f"未送信。「{label}」タブの起動状況を確認してください"
         launch(target, model, child["pane_id"], name)
         if (not source_pane(source, session, root, cwd, child["pane_id"], AGENTS[target][0])
                 or not enabled(cwd) or before != snapshot(root, log)):
             return
-        text = (f"{source} stopped at its usage limit. Continue only the unfinished part of the latest user request "
+        text = (f"【{source.title()} の利用上限 → {target.title()}】以降の指示はこのタブへ。元のタブでは再送不要です。\n"
+                "Continue only the unfinished part of the latest user request "
                 f"in this worktree. It has {len(before[2])} changed paths. "
                 "Inspect local changes first. Preserve unrelated work. No previous tool output or permissions "
                 "were transferred. Do not infer missing decisions, retry external actions, publish or spend. "
                 "Ask if context or writer ownership is unclear. Latest user request: " + prompt)
+        notice = f"送信結果不明。再送前に「{label}」タブを確認してください"
         rpc("agent.prompt", target=name, text=text)
+        notice = f"送信済み。続きは「{label}」タブへ。再送不要です"
     finally:
         os.close(fd)
+        if notice:
+            announce(source, session, cwd, notice)
 
 
 if __name__ == "__main__":

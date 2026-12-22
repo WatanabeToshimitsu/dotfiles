@@ -83,6 +83,26 @@ with `herdr integration install antigravity-cli`. The older Gemini CLI uses a
 separate configuration. Uninstall removes only the Stop
 entry it added and keeps the native Herdr integration. Restart the clients.
 
+### What to do at the limit
+
+Wait for the outcome before retrying. The source pane shows a short message
+in the tab bar for up to five minutes. Herdr also requests a notification
+using the configured delivery method. The stopped CLI gets no input.
+
+- **確認中** — Wait while the hook checks availability and starts a tab.
+- **送信済み** — Open the named tab (for example, `引継ぎ Codex 2a31`).
+  Herdr submitted the request. Check for a reply or approval prompt there.
+  Supply any missing decisions there and leave the original session idle.
+- **未送信** — No request went to another CLI. Check any newly opened tab,
+  outstanding work and permissions first. Resume one session when ready.
+- **送信結果不明** — Check the named tab before sending anything again.
+
+The hook cannot ask a stopped model for a summary. Record important decisions
+in the worktree before a long task. Excluded repositories and unidentifiable
+sessions stay silent. A narrow window or missing client can hide notices.
+If none appears, check the open tabs and changes before restarting.
+Reload the updated tab bar with `herdr server reload-config`.
+
 ### When it switches
 
 - Claude Code needs a StopFailure rate limit with a reset notice and the

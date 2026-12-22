@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -38,6 +39,8 @@ class Handoff(unittest.TestCase):
         self.failure = dict(hook_event_name="StopFailure", error="rate_limit", session_id="s1",
                             last_assistant_message=LIMIT, transcript_path=str(self.log), cwd=str(self.root))
         self.sent = []
+        self.messages = []
+        self.notices = []
         self.enterContext(patch.dict(main.__globals__, rpc=self.rpc, launch=self.launch,
                                      destination=lambda source: ("codex", "test-model")))
 
@@ -50,6 +53,13 @@ class Handoff(unittest.TestCase):
     def rpc(self, method, **params):
         if method == "pane.list":
             return {"panes": self.panes}
+        if method == "pane.report_metadata":
+            self.assertEqual(params["pane_id"], "p1")
+            self.messages.append(params["tokens"]["dotfiles_handoff"])
+            return {}
+        if method == "notification.show":
+            self.notices.append(params["body"])
+            return {}
         if method == "tab.create":
             self.assertEqual(params["cwd"], str(self.root))
             self.assertEqual(params["env"]["AGENT_HANDOFF_CHILD"], "1")
@@ -65,6 +75,55 @@ class Handoff(unittest.TestCase):
         self.assertEqual(len(self.sent), 1)
         self.assertIn(PROMPT, self.sent[0])
         self.assertNotIn("private output", self.sent[0])
+        self.assertIn("このタブ", self.sent[0])
+        self.assertIn("確認中", self.messages[0])
+        self.assertEqual(self.notices, [self.messages[-1]])
+        self.assertIn("Codex", self.notices[0])
+        self.assertIn("送信済み", self.notices[0])
+        self.assertNotIn(PROMPT, "".join(self.messages))
+
+    def test_quota_notices_only_for_identified_turns(self):
+        main("claude", dict(self.failure, hook_event_name="Stop"))
+        with patch.dict(main.__globals__, destination=lambda _: None):
+            self.pane["agent_session"] = dict(value="other")
+            main("claude", self.failure)
+            self.assertFalse(self.messages or self.notices)
+            self.pane["agent_session"] = dict(value="s1")
+            main("claude", self.failure)
+        self.assertIn("未送信", self.notices[0])
+        self.assertEqual(len(self.panes), 1)
+
+    def test_concurrent_handoff_cautions_against_resending(self):
+        fd = os.open(self.root, os.O_RDONLY)
+        self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        main("claude", self.failure)
+        self.assertEqual(len(self.panes), 1)
+        self.assertIn("再送前", self.notices[-1])
+
+    def test_missing_display_support_does_not_change_submission(self):
+        def without_metadata(method, **params):
+            if method == "pane.report_metadata":
+                raise KeyError
+            return self.rpc(method, **params)
+
+        with patch.dict(main.__globals__, rpc=without_metadata):
+            main("claude", self.failure)
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn("送信済み", self.notices[-1])
+
+    def test_timeout_after_submission_is_not_reported_as_success(self):
+        def timeout(method, **params):
+            result = self.rpc(method, **params)
+            if method == "agent.prompt":
+                raise TimeoutError
+            return result
+
+        with patch.dict(main.__globals__, rpc=timeout), self.assertRaises(TimeoutError):
+            main("claude", self.failure)
+        main("claude", self.failure)
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn("送信結果不明", self.notices[-1])
 
     def test_tool_denial_does_not_transfer(self):
         rows = self.log.read_text().splitlines()
@@ -72,6 +131,7 @@ class Handoff(unittest.TestCase):
         self.log.write_text("\n".join([rows[0], json.dumps(denied), rows[1]])+"\n")
         main("claude", self.failure)
         self.assertFalse(self.sent)
+        self.assertIn("未送信", self.notices[-1])
         mixed = dict(type="user", message=dict(content=[dict(type="tool_result"), dict(type="text", text="Stop")]))
         self.log.write_text("\n".join([rows[0], json.dumps(mixed), rows[1]])+"\n")
         main("claude", self.failure)
@@ -98,8 +158,10 @@ class Handoff(unittest.TestCase):
                        dict(last_assistant_message="You’ve hit your rate limit · resets in 30 seconds"),
                        dict(agent_id="child"), dict(permission_mode="plan"), dict(hook_event_name="Stop")]:
             main("claude", dict(self.failure, **change))
+        self.assertFalse(self.notices)
         with patch.dict(os.environ, AGENT_HANDOFF_CHILD="1"):
             main("claude", self.failure)
+        self.assertIn("再開", self.notices[-1])
         with patch.dict(main.__globals__, destination=lambda _: None):
             main("claude", self.failure)
         self.panes.append(dict(self.pane, pane_id="other", agent_status="working", agent_session=None))
@@ -143,7 +205,11 @@ class Handoff(unittest.TestCase):
                           dict(type="event_msg", payload=dict(type="task_complete", turn_id="t1",
                                error=dict(codex_error_info="usage_limit_exceeded")))]
                 log.write_text("".join(json.dumps(row) + "\n" for row in events))
-                self.assertIsNone(hook["codex"](data))
+                self.assertEqual(hook["codex"](data), ("t1", None))
+                self.pane["agent"] = "codex"
+                main("codex", dict(data, cwd=str(self.root)))
+                self.assertIn("未送信", self.notices[-1])
+                self.assertFalse(self.sent)
 
     def test_gemini_requires_top_level_and_idle(self):
         self.pane["agent"] = "agy"
