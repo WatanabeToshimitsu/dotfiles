@@ -91,7 +91,9 @@ headroom learn --verbosity --apply --all
 
 このリポジトリ独自の仕組みは、学びを共通ルールに反映したかどうかの管理です。エージェントはfeedback形式の記憶に`metadata.promoted`を記録し、`CLAUDE.md`・ルール・スキル・テスト・hookへの反映先、または反映しない判断を残します。doctorはこの情報から反映待ちを報告します。
 
-今後も守ってほしい好みや方針は、エージェントに伝えてください。[`claude/AUTO-MEMORY.md`](../claude/AUTO-MEMORY.md)は、この独自の管理方法を説明する資料です。
+今後も守ってほしい好みや方針は、エージェントに伝えてください。反映先の記録方法は、エージェント向けの[`claude-maintenance.md`](../claude/skills/delivery-workflow/references/claude-maintenance.md#claude-auto-memory)にあります。
+
+記憶の仕組みを変える前には、`~/.claude/projects/<リポジトリ>/memory/`をバックアップしてください。`~/.claude/worktree-memory-archive/`は以前の仕組みの記憶を退避したもので、復旧のときだけ使います。自動では読み込みません。
 
 <a id="typescript-lsp"></a>
 
