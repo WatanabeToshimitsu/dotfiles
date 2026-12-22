@@ -7,19 +7,29 @@ CLI support and retain normal rules, sandbox, configuration, and authentication.
 These examples specify invocations; they are not run evidence. Replace
 placeholders and read only the applicable example below.
 
-Apply the stage contract's fallback if a model is rejected; never bypass a
-permission denial. Implementation needs the handed-off paths and writer
-authority.
+## Worker selection
+
+Keep the lead, pinned models and controlled comparisons. Before assigning
+other workers, run `python3 -B scripts/route.py` from the skill root once
+per wave. Add `--prefer claude` for reviews of Codex work. Use the returned
+model only with confirmed access, plan coverage, isolation and budget approval.
+For an installed Gemini client, pass `--gemini MODEL REMAINING_PERCENT`
+with its confirmed frontier ID and lowest current remaining percentage.
+
+Pass `--exclude PROVIDER` for unavailable routes and exhausted quotas until
+reset, even if local samples disagree. After a quota failure, reselect and
+retry only unfinished work after [writer recovery](recovery.md). On exit 2,
+check native limits or save a handoff. Never bypass a denial or enable extra spending.
 
 ## Independent check
 
-In Codex, spawn a new `gpt-6.3-astra` agent with `fork_turns="none"` and
-`reasoning_effort="ultra"`. Use the session's Fast setting. In Claude Code,
-send the same scoped request on stdin from a [review copy](#review-copy) of
-the candidate:
+For a Codex worker, spawn the selected model with `fork_turns="none"`
+and `reasoning_effort="ultra"`. Use the session's Fast setting. From another
+client, substitute the selected Codex ID in the examples below, and send the
+request from a [review copy](#review-copy) of the candidate.
 
 ```sh
-rtk proxy codex exec -m gpt-6.3-astra -c model_reasoning_effort=ultra \
+rtk proxy codex exec -m "<model>" -c model_reasoning_effort=ultra \
   --sandbox workspace-write --ephemeral -C "<copy>" - < "<packet-dir>/request.md"
 ```
 
@@ -45,7 +55,7 @@ git worktree remove --force "<copy>"
 ## Codex review
 
 ```bash
-rtk proxy codex exec -m gpt-6.3-astra -C "<copy>" --sandbox workspace-write \
+rtk proxy codex exec -m "<model>" -c model_reasoning_effort=ultra -C "<copy>" --sandbox workspace-write \
   --json --output-last-message "<evidence>/review.md" - \
   < "<packet-dir>/request.md" > "<evidence>/review.jsonl"
 ```
@@ -57,11 +67,21 @@ Retain normal configuration and permissions. C hands back checks and artifacts
 without committing or pushing; the lead handles authorized delivery.
 
 ```bash
-rtk proxy codex exec -m gpt-6-astra -C "<worktree>" --sandbox workspace-write \
+rtk proxy codex exec -m "<model>" -c model_reasoning_effort=ultra -C "<worktree>" --sandbox workspace-write \
   --json --output-last-message "<evidence>/implementation.md" - \
   < "<packet-dir>/packet.md" > "<evidence>/implementation.jsonl"
 ```
 
 ## Claude review
 
-Run native `fable-deep` with the copy's path in the request.
+Run native `fable-deep` with the copy's path in the request. From another
+client, run the following in the authorized disposable copy. Give the
+worker the same role, evidence boundaries and stop conditions.
+
+```sh
+rtk proxy claude -p --model fable --effort high --no-session-persistence \
+  --tools Read,Glob,Grep,Bash < "<packet-dir>/request.md"
+```
+
+For implementation, use a separate write-capable worker with the exact
+paths and writer authority. Never turn the review helper into a writer.

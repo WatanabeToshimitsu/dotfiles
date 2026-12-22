@@ -1,6 +1,6 @@
 ---
 name: review-ml-results
-description: Review ML results, prepare a model or dataset comparison, resume an experiment, or hand off findings. Use for benchmark claims, sampling studies, and changes to checkpoints, labels or inference pipelines.
+description: Run, resume or verify experiments, including decisions from data without code changes. Review ML results, benchmarks, sampling, models, datasets, checkpoints, labels and inference pipelines.
 ---
 
 # Review ML results
