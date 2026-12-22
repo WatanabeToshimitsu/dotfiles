@@ -350,12 +350,28 @@ write_memory due-state '  type: project
 write_memory later-state '  type: project
   review_by: 2026-12-20
 '
+write_memory quoted-future "  review_by: '2026-12-20' # later
+"
+write_memory commented-today '  review_by: 2026-12-03  # today
+'
+printf -- '---\r\nmetadata:\r\n  review_by: "2026-12-02"\r\n---\r\n' > "$MEMORY_FIXTURE/quoted-crlf.md"
+write_memory unrelated '  plan:
+    review_by: 2026-11-01
+other:
+  review_by: 2026-11-01
+'
+printf 'metadata:\n  review_by: 2026-11-01\n' >> "$MEMORY_FIXTURE/project-note.md"
 review_output="$TEST_OUTPUT_DIR/memory-review"
 WARNINGS=0
 check_memory_review > "$review_output"
-[ "$WARNINGS" -eq 2 ] || fail "review dates produced $WARNINGS warning(s), expected 2"
+[ "$WARNINGS" -eq 4 ] || fail "review dates produced $WARNINGS warning(s), expected 4"
 assert_contains "memory past its review date: overdue-state (2026-11-30)" "$review_output"
 assert_contains "memory past its review date: due-state (2026-12-03)" "$review_output"
+assert_contains "commented-today (2026-12-03)" "$review_output"
+assert_contains "quoted-crlf (2026-12-02)" "$review_output"
+assert_not_contains "quoted-future" "$review_output"
+assert_not_contains "unrelated" "$review_output"
+assert_not_contains "project-note" "$review_output"
 assert_not_contains "later-state" "$review_output"
 assert_not_contains "linked-feedback" "$review_output"
 rm "$MEMORY_FIXTURE/overdue-state.md" "$MEMORY_FIXTURE/due-state.md" "$MEMORY_FIXTURE/later-state.md"

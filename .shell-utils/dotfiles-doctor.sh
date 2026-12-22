@@ -143,13 +143,37 @@ agent_memory_dir() {
     "$HOME" "$(printf '%s' "$root" | tr './' '--')"
 }
 
-memory_frontmatter() {
-  awk 'NR == 1 && $0 != "---" { exit } NR > 1 && $0 == "---" { exit } NR > 1' "$1"
-}
-
-memory_field() {
-  memory_frontmatter "$1" | sed -nE "s/^[[:space:]]*$2:[[:space:]]*//p" | head -n 1
-}
+# Like read, return the value in REPLY to avoid a subprocess per field.
+read_memory_field() {
+  local key=$2 line metadata='' indent=''
+  REPLY=
+  IFS= read -r line || return 0
+  [ "${line%$'\r'}" = --- ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%$'\r'}
+    [ "$line" != --- ] || break
+    [[ "$line" =~ ^[[:space:]]*(#|$) ]] && continue
+    if [[ "$line" != [[:space:]]* ]]; then
+      metadata=
+      [[ "$line" =~ ^metadata:[[:space:]]*(#.*)?$ ]] && metadata=yes
+      indent=
+    elif [ -z "$indent" ]; then
+      indent=${line%%[![:space:]]*}
+    fi
+    [[ "$line" =~ ^[[:space:]]*$key:[[:space:]]*(.*)$ ]] || continue
+    if [ "$key" != review_by ]; then
+      REPLY=${BASH_REMATCH[1]}
+      break
+    fi
+    # Only a direct child of metadata sets a review date.
+    [[ "$metadata" = yes && "$line" = "$indent$key:"* ]] || continue
+    REPLY=${BASH_REMATCH[1]%%[[:space:]]*}
+    case "$REPLY" in
+      \"*\" | \'*\') REPLY=${REPLY:1:${#REPLY}-2} ;;
+    esac
+    break
+  done
+} < "$1"
 
 check_headroom_shaper() {
   local flags shaper holdout
@@ -435,7 +459,7 @@ check_brew_drift() {
 check_memory_promotion() {
   echo "== agent feedback not promoted into this repo =="
   local before=$WARNINGS
-  local memory_dir file name promoted
+  local memory_dir file name promoted REPLY
 
   memory_dir=$(agent_memory_dir)
   if [ ! -d "$memory_dir" ]; then
@@ -445,11 +469,14 @@ check_memory_promotion() {
 
   for file in "$memory_dir"/*.md; do
     [ -f "$file" ] || continue
-    name=$(basename "$file" .md)
+    name=${file##*/}
+    name=${name%.md}
     [ "$name" = MEMORY ] && continue
-    [ "$(memory_field "$file" type)" = feedback ] || continue
+    read_memory_field "$file" type || continue
+    [ "$REPLY" = feedback ] || continue
 
-    promoted=$(memory_field "$file" promoted)
+    read_memory_field "$file" promoted || continue
+    promoted=$REPLY
     if [ -z "$promoted" ]; then
       warn "feedback not promoted: $name (record metadata.promoted)"
     elif [ "$promoted" != none ] && [ ! -e "$DOTFILES_DIR/$promoted" ]; then
@@ -466,7 +493,7 @@ memory_today() {
 check_memory_review() {
   echo "== agent memory past its review date =="
   local before=$WARNINGS
-  local memory_dir file review today
+  local memory_dir file review today REPLY
 
   memory_dir=$(agent_memory_dir)
   [ -d "$memory_dir" ] || return 0
@@ -474,8 +501,9 @@ check_memory_review() {
 
   for file in "$memory_dir"/*.md; do
     [ -f "$file" ] || continue
-    review=$(memory_field "$file" review_by)
-    if [ -n "$review" ] && [[ ! "$review" > "$today" ]]; then
+    read_memory_field "$file" review_by || continue
+    review=$REPLY
+    if [[ "$review" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ && ! "$review" > "$today" ]]; then
       warn "memory past its review date: $(basename "$file" .md) ($review)"
     fi
   done
