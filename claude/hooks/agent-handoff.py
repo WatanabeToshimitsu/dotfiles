@@ -28,10 +28,10 @@ def shareable(text):
     if not isinstance(text, str) or not text.strip() or len(text) > 4000:
         return False
     if re.search(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]|\S+@\S+|/(?:Users|home)/|"
-                 r"パスワード|暗証番号|秘密鍵|認証コード|トークン|キーは|キー[:：]|(?i:api)[ 　]?キー|"
+                 r"パスワード|パスフレーズ|暗証番号|秘密鍵|認証コード|トークン|キーは|キー[:：]|(?i:api)[ 　]?キー|"
                  r"住所|電話番号|氏名|生年月日|メールアドレス|個人情報|顧客情報|シークレット|(?:\d[ ()+-]?){10,}|"
-                 r"(?i:bearer\s+|authorization:|password|passwd|credentials?\b|(?:home|street) address|(?:token|secret|(?:api|access|private)[_-]?key)"
-                 r"(?:\s*['\"]?\s*[:=]|\s+\S+)|"
+                 r"(?i:bearer\s+|authorization:|pass(?:word|phrase|wd)|credentials?\b|(?:home|street) address|(?:token|secret|(?:api|access|private)[\s_-]*key)"
+                 r"(?:\s*['\"]?\s*[:=：]|\s+\S+)|"
                  r"op://|(?:gh[pousr]|github_pat|xox[baprs])[_-]|(?:sk|AIza)[-_A-Za-z0-9]{16,}|-----begin |(?:https?|ssh)://[^/ ]+@)|[A-Za-z0-9_+/=-]{40,}", text):
         return False
     return not runpy.run_path(str(HOOKS / "remote-mutation-guard.py"))["secret_findings"](text)
@@ -65,7 +65,9 @@ def claude(data):
     with path.open() as stream:
         for line in stream:
             row = json.loads(line)
-            if is_user(row):
+            if row.get("isCompactSummary"):
+                prompt = turn = None
+            elif is_user(row):
                 failed = False
                 prompt, turn = row["message"]["content"], row["uuid"]
                 if isinstance(prompt, list) and all(b["type"] == "text" for b in prompt):
@@ -128,11 +130,11 @@ def codex(data):
                     limited = True
             elif active and row["type"] == "response_item":
                 if kind in ("function_call", "custom_tool_call"):
-                    if (payload["name"] in ("spawn_agent", "followup_task")
+                    if (payload["name"] in ("spawn_agent", "followup_task", "request_permissions")
                             or BACKGROUND.search(payload.get("input", "") + payload.get("arguments", ""))):
                         return
                 elif kind in ("function_call_output", "custom_tool_call_output"):
-                    if re.search(r"rejected by user|permission denied|approval denied|running with session ID",
+                    if re.search(r"\b(?:rejected|denied)\b|blocked by policy|not permitted|running with session ID",
                                  str(payload.get("output", "")), re.I):
                         return
 
@@ -236,8 +238,8 @@ def source_pane(source, session, root, cwd, destination_id=None, kind=None):
             continue
         if other["agent_status"] in ("working", "blocked") or (
                 other.get("agent") and other["agent_status"] == "unknown"):
-            directory = other.get("foreground_cwd") or other.get("cwd")
-            if not directory or Path(directory).resolve().is_relative_to(root):
+            paths = [other.get("foreground_cwd"), other.get("cwd")]
+            if not any(paths) or any(Path(p).resolve().is_relative_to(root) for p in paths if p):
                 return
     return pane
 

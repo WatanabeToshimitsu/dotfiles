@@ -77,6 +77,13 @@ class Handoff(unittest.TestCase):
         main("claude", self.failure)
         self.assertFalse(self.sent)
 
+    def test_compaction_summary_is_not_a_request(self):
+        user, error = self.log.read_text().splitlines()
+        summary = dict(json.loads(user), isCompactSummary=True, message=dict(content="Prior chat"))
+        self.log.write_text("\n".join([user, json.dumps(summary), error]) + "\n")
+        main("claude", self.failure)
+        self.assertEqual(len(self.panes), 1)
+
     def test_exclusion_covers_linked_worktree(self):
         self.git("-c", "user.name=test", "-c", "user.email=test@example.invalid",
                  "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", "initial")
@@ -99,6 +106,8 @@ class Handoff(unittest.TestCase):
         main("claude", self.failure)
         self.panes[-1]["agent"] = None
         main("claude", self.failure)
+        self.panes[-1]["foreground_cwd"] = str(self.root.parent)
+        main("claude", self.failure)
         self.assertEqual(len(self.panes), 2)
         self.assertFalse(self.sent)
 
@@ -120,6 +129,22 @@ class Handoff(unittest.TestCase):
                 main("codex", event)
             self.assertEqual(len(self.sent), int(code == "usage_limit_exceeded"))
 
+    def test_codex_does_not_retry_permissions(self):
+        log = self.root / ".codex/sessions/rollout-test-s1.jsonl"
+        log.parent.mkdir(parents=True)
+        data = dict(hook_event_name="UserPromptSubmit", turn_id="t1", session_id="s1",
+                    prompt=PROMPT, transcript_path=str(log))
+        for action in [dict(type="function_call_output", output="exec command rejected: blocked by policy"),
+                       dict(type="function_call_output", output="exec_command failed: denied by policy"),
+                       dict(type="function_call", name="request_permissions", arguments="{}")]:
+            with self.subTest(action=action):
+                events = [dict(type="event_msg", payload=dict(type="task_started", turn_id="t1")),
+                          dict(type="response_item", payload=action),
+                          dict(type="event_msg", payload=dict(type="task_complete", turn_id="t1",
+                               error=dict(codex_error_info="usage_limit_exceeded")))]
+                log.write_text("".join(json.dumps(row) + "\n" for row in events))
+                self.assertIsNone(hook["codex"](data))
+
     def test_gemini_requires_top_level_and_idle(self):
         self.pane["agent"] = "agy"
         event = dict(conversationId="s1", rootConversationId="s1", lastUserInput=PROMPT,
@@ -138,6 +163,7 @@ class Handoff(unittest.TestCase):
     def test_reject_suspect_requests(self):
         for text in ("", "ghp_"+"x"*40, "password=example", "user@example.invalid", "x\x1by",
                      "--password example", "パスワードはテストです", "000-0000-0000",
+                     "API key: dummy", "passphrase: dummy", "パスフレーズはダミー",
                      "APIキーはダミー", "トークンはテストです", "住所はサンプル市"):
             self.assertFalse(hook["shareable"](text))
 
