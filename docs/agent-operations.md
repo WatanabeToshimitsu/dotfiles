@@ -89,11 +89,11 @@ headroom learn --verbosity --apply --all
 
 記憶の保存にはClaude Code標準のAuto Memoryを使っており、同じリポジトリのworktree間で共有されます。
 
-このリポジトリ独自の仕組みは、学びを共通ルールに反映したかどうかの管理です。エージェントはfeedback形式の記憶に`metadata.promoted`を記録し、`CLAUDE.md`・ルール・スキル・テスト・hookへの反映先、または反映しない判断を残します。doctorはこの情報から反映待ちを報告します。
+このリポジトリ独自の仕組みは、学びを共通ルールに反映したかどうかの管理です。エージェントはfeedback形式の記憶に`metadata.promoted`を記録し、`CLAUDE.md`・ルール・スキル・テスト・hookへの反映先、または反映しない判断を残します。この値は、記憶ファイル先頭のfrontmatterに`type`と並べて書きます。本文に書いても読まれません。doctorはこの情報から、反映待ちの記憶と、反映先のパスが消えた記憶を報告します。記憶のディレクトリがない端末では、何も報告しません。
 
 今後も守ってほしい好みや方針は、エージェントに伝えてください。反映先の記録方法は、エージェント向けの[`claude-maintenance.md`](../claude/skills/delivery-workflow/references/claude-maintenance.md#claude-auto-memory)にあります。
 
-記憶の仕組みを変える前には、`~/.claude/projects/<リポジトリ>/memory/`をバックアップしてください。`~/.claude/worktree-memory-archive/`は以前の仕組みの記憶を退避したもので、復旧のときだけ使います。自動では読み込みません。
+記憶の仕組みを変える前には、`~/.claude/projects/<リポジトリ>/memory/`をバックアップしてください。`~/.claude/worktree-memory-archive/`は以前の仕組みの記憶を退避したもので、復旧のときだけ使います。自動では読み込みません。以前のworktreeに残る`memory`のシンボリックリンクも、今は使われていません。消すのは、リンク先がバックアップされていることを確かめてからにしてください。
 
 <a id="typescript-lsp"></a>
 
