@@ -35,7 +35,7 @@ Never grant a reviewer implementation or publication authority.
 
 Give each B or D reviewer and each verifier its own disposable worktree at the
 reviewed head, and remove it after the review. For an uncommitted candidate,
-copy its changed and new files into the worktree.
+copy its changed and new files into the worktree and delete the files it removes.
 
 ```bash
 git worktree add --detach "<copy>" "<reviewed-head>"
