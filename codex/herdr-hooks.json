@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I -X utf8 \"$HOME/.claude/hooks/herdr-session-status.py\"",
+            "command": "python3 -I -X utf8 \"$HOME/.claude/hooks/herdr-session-status.py\" --codex",
             "timeout": 10
           }
         ]
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I -X utf8 \"$HOME/.claude/hooks/herdr-session-status.py\"",
+            "command": "python3 -I -X utf8 \"$HOME/.claude/hooks/herdr-session-status.py\" --codex",
             "timeout": 10
           }
         ]
@@ -28,7 +28,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I -X utf8 \"$HOME/.claude/hooks/herdr-session-status.py\"",
+            "command": "python3 -I -X utf8 \"$HOME/.claude/hooks/herdr-session-status.py\" --codex",
             "timeout": 10
           }
         ]
