@@ -6,8 +6,9 @@ skills. `adaptations.md` records the differences between the two hosts;
 Edit those inputs and regenerate; do not hand-edit `generated/`.
 
 Python 3.11 or newer and Git are required. Native discovery tests additionally
-require the Codex CLI. macOS and Linux are supported. See [validation results](verification.md) for
-the tested versions, evidence and remaining live acceptance steps.
+require the Codex CLI. macOS and Linux are supported. The 2026-09-11
+[validation record](https://github.com/WatanabeToshimitsu/dotfiles/blob/bcda0b67ea38ae5513147daf9cadaf2d1be61c20/codex/verification.md)
+keeps the versions and evidence tested then; the checks and limits below are current.
 
 ## Edit and verify
 
@@ -86,7 +87,9 @@ Native disabled skills are not enabled or overwritten. Ambiguous disabled-skill
 renames require reconciliation before new names can be enabled.
 
 The ticket skill needs the local `~/.claude/skills/ticket/reference.md`. Its
-content is never exported. The installed snapshot links to that local reference;
+content is never exported. It is the only local reference the generator
+accepts; any other skill's local reference fails generation until the
+generator is extended for it. The installed snapshot links to that local reference;
 without it, the skill is reported as unavailable. Project, admin and plugin
 skill namespaces remain under the native host's control; duplicate-name checks
 cover the two user directories, not every remote plugin catalog.
