@@ -3,10 +3,16 @@ paths:
   - "**/*.go"
   - "**/go.mod"
   - "**/go.sum"
+  - "**/*.py"
+  - "**/*.pyi"
+  - "**/*.ts"
+  - "**/*.tsx"
+  - "**/*.js"
+  - "**/*.jsx"
 ---
-# Go Hooks
+# Source Edits
 
-Extend [common/hooks.md](../common/hooks.md).
+Extend [hooks.md](hooks.md).
 
 - Changing global hook configuration is a separate task; a source edit does not
   authorize installing tools or changing the runtime settings.

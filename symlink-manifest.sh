@@ -54,6 +54,7 @@ MANIFEST_CLAUDE_FILES=(
   hooks/plan-budget.py
   rules/common/github-actions.md
   rules/common/hooks.md
+  rules/common/source-edits.md
   rules/common/security.md
   rules/common/ui.md
   agents/fable-deep.md
@@ -85,11 +86,7 @@ MANIFEST_CLAUDE_FILES=(
   skills/review-ping/SKILL.md
   skills/ticket/SKILL.md
   skills/ticket/reference.example.md
-  rules/golang/coding-style.md
-  rules/golang/hooks.md
-  rules/golang/testing.md
-  rules/python/hooks.md
-  rules/typescript/hooks.md
+  rules/golang/go.md
   rules/typescript/type-safety.md
   rules/web/browser-login.md
   rules/web/manual-api-failure-checks.md
@@ -128,6 +125,11 @@ MANIFEST_CLAUDE_OBSOLETE_FILES=(
   skills/eli15/SKILL.md
   skills/prepare-compaction/SKILL.md
   hooks/require-subagent-model.sh
+  rules/golang/coding-style.md
+  rules/golang/hooks.md
+  rules/golang/testing.md
+  rules/python/hooks.md
+  rules/typescript/hooks.md
 )
 
 # Codex exec rules (codex/rules/ → ~/.codex/rules/). install.sh copies them:
