@@ -16,7 +16,7 @@ import re
 import sys
 
 IGNORED = re.compile(
-    r"```.*?```|~~~.*?~~~|`[^`\n]*`|「[^」]*」|^[ \t]*(?:>|\|)[^\n]*$|https?://[A-Za-z0-9\-._~:/?#@!$&'*+,;=%\[\]]+",
+    r"```.*?```|~~~.*?~~~|`[^`\n]*`|「[^」]*」|^[ \t]*(?:>|\|)[^\n]*$|https?://[^\s)）」>\]。、]+",
     re.S | re.M,
 )
 NOTE = re.compile(
@@ -26,11 +26,14 @@ NOTE = re.compile(
     re.M,
 )
 # A blocker the agent cannot lift itself. Effort words such as 時間 stay out on purpose.
-BLOCKER = re.compile(
+CANNOT = (
     r"(?:権限|認証|ログイン|接続|アクセス|閲覧|起動|取得)(?:が|は|も)?(?:な[くい]|でき(?:ず|ない|ません))"
-    r"|届か(?:ず|ない)|(?:指示|禁止|範囲外|課金|有料|本番|手元にな|存在しな)[^。\n]{0,20}(?:ため|ので|から)"
+    r"|届か(?:ず|ない)|禁止さ?れ|禁じ"
+)
+BLOCKER = re.compile(
+    CANNOT + r"|(?:指示|範囲外|課金|有料|本番|手元にな|存在しな)[^。\n]{0,20}(?:ため|ので|から)"
     # The one-line form the block reason asks for: 「<対象> は未確認: <理由>」.
-    r"|未(?:確認|検証)[:：][^。\n]*(?:権限|認証|ログイン|接続|アクセス|閲覧|指示|禁止|範囲外|課金|有料|本番|マージ後|届か|存在しな|手元にな)"
+    r"|未(?:確認|検証)[:：][^。\n]*?(?:" + CANNOT + r"|指示|範囲外|課金|有料|本番|マージ後|手元にな|存在しな)"
 )
 # 「1 回しか」 limits a check that ran; 「誰も見ていない」 and 「状態は未確認」 describe things, not the agent's checks.
 NOT_A_REPORT = re.compile(r"しか(?![しも])|誰も見|(?:状態|ステータス)(?:は|が)?未")
@@ -50,8 +53,12 @@ REASON = """この返信に、確かめていないことの報告がありま�
 def unchecked_notes(text):
     notes = []
     for sentence in re.split(r"(?<=[。\n])", IGNORED.sub("", text)):
-        match = NOTE.search(sentence)
-        if match and not NOT_A_REPORT.search(sentence[: match.end()]) and not BLOCKER.search(sentence):
+        start, reported = 0, False
+        for match in NOTE.finditer(sentence):
+            clause = max(start, sentence.rfind("、", 0, match.start()) + 1)
+            reported = reported or not NOT_A_REPORT.search(sentence[clause : match.end()])
+            start = match.end()
+        if reported and not BLOCKER.search(sentence):
             notes.append(sentence.strip().lstrip("-* ").strip()[:120])
     return notes
 
@@ -59,7 +66,7 @@ def unchecked_notes(text):
 def main():
     try:
         data = json.load(sys.stdin)
-    except ValueError:
+    except (ValueError, RecursionError):
         return
     if not isinstance(data, dict) or data.get("stop_hook_active"):
         return
@@ -67,7 +74,7 @@ def main():
     notes = unchecked_notes(message) if isinstance(message, str) else []
     if notes:
         quoted = "\n".join("- " + note for note in notes[:5])
-        print(json.dumps({"decision": "block", "reason": REASON.format(quoted=quoted)}, ensure_ascii=False))
+        print(json.dumps({"decision": "block", "reason": REASON.format(quoted=quoted)}))
 
 
 if __name__ == "__main__":
