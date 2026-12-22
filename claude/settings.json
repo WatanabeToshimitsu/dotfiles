@@ -510,8 +510,6 @@
   "enabledPlugins": {
     "co-mlops-context@hdl-agent-plugins": true,
     "codex@openai-codex": true,
-    "context7@claude-plugins-official": false,
-    "discernment-nudge@anthropic-agent-skills": false,
     "typescript-lsp@claude-plugins-official": false,
     "scene-tag@scene-tag-annotator": true,
     "ponytail@ponytail": true,
@@ -519,19 +517,6 @@
     "common-compute-cluster@hdl-agent-plugins": true
   },
   "extraKnownMarketplaces": {
-    "claude-powerline": {
-      "source": {
-        "source": "github",
-        "repo": "Owloops/claude-powerline"
-      },
-      "autoUpdate": true
-    },
-    "ecc": {
-      "source": {
-        "source": "git",
-        "url": "https://github.com/affaan-m/everything-claude-code.git"
-      }
-    },
     "hdl-agent-plugins": {
       "source": {
         "source": "github",
