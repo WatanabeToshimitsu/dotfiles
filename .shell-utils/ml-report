@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""Check one aggregate supplied on stdin before reporting a percentage.
+
+The evaluator supplies a JSON object with selection, metric, source (row key),
+source_sha256 (digest of the exact file bytes it used), numerator, denominator
+and percent (one decimal). Pass the expected selection, metric and source key
+from the request. Use --claim to check a quoted result. The evaluator owns
+row selection and counting. This command never executes project code.
+"""
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import sys
+
+
+def verify(row, args):
+    path, key = args.source
+    for field, expected in (("selection", args.selection), ("metric", args.metric), ("source", key)):
+        if not expected.strip() or row[field] != expected:
+            sys.exit(f"stop: {field} mismatch")
+
+    hits, total = row["numerator"], row["denominator"]
+    if type(hits) is not int or type(total) is not int or not 0 <= hits <= total or not total:
+        sys.exit("stop: invalid counts")
+    percent = round(100 * (hits / total), 1)
+    if type(row["percent"]) not in (int, float) or row["percent"] != percent:
+        sys.exit("stop: percentage differs from counts")
+    if args.claim:
+        h, n, p = args.claim
+        if (int(h), int(n), float(p)) != (hits, total, percent):
+            sys.exit("stop: claim differs from verified result")
+
+    source = Path(path)
+    if not source.is_file() or not source.stat().st_size:
+        sys.exit("stop: expected a nonempty source file")
+    digest = hashlib.sha256()
+    with source.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    if row["source_sha256"] != digest.hexdigest():
+        sys.exit("stop: source contents changed")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--selection", required=True)
+    parser.add_argument("--metric", required=True)
+    parser.add_argument("--source", required=True, nargs=2, metavar=("FILE", "KEY"))
+    parser.add_argument("--claim", nargs=3, metavar=("HITS", "TOTAL", "PERCENT"))
+    args = parser.parse_args()
+    try:
+        row = json.load(sys.stdin)
+        verify(row, args)
+    except (KeyError, TypeError, ValueError, OSError, OverflowError):
+        sys.exit("stop: missing or invalid evidence")
+    fields = ("selection", "metric", "source", "source_sha256", "numerator", "denominator", "percent")
+    print(json.dumps({field: row[field] for field in fields}))
+
+
+if __name__ == "__main__":
+    main()
