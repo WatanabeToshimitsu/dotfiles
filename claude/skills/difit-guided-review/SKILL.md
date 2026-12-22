@@ -16,15 +16,17 @@ first and use only the flags it lists.
    commit against `refs/remotes/origin/<default-branch>`.
 2. **Read the full diff** and relevant callers. From the target repo root run
    `python3 <skill-dir>/scripts/changes.py <base> <head>`. Read
-   `git diff --ignore-submodules=none <full>` using the returned
+   `git diff --find-renames --ignore-submodules=none <full>` using the returned
    `merge-base..head` range. Keep that range in the session. Paths in one
    group have identical edits. Explain the edit once but check each use.
+   Treat `renames` as hints. Show old → new paths together and check edits
+   and callers. Similarity alone cannot prove a move or mark it reviewed.
    If the helper is unavailable, use the full PR diff from the verified
    merge base. Never guess a missing revision.
 
    On repeat visits add `--reviewed <previous-full>` only if the person
    confirmed reading that entire range. If `since` is set, lead with unresolved
-   threads and `git diff --ignore-submodules=none <since> <head>`, including
+   threads and `git diff --find-renames --ignore-submodules=none <since> <head>`, including
    reversions. Otherwise explain why the full review is needed. Never infer
    progress from a push.
 3. **Launch difit** on the two SHAs in `full`, head first, even on re-review.
