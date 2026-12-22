@@ -114,6 +114,24 @@ class Handoff(unittest.TestCase):
                 brief = hook["claude"](self.failure)[2]
                 self.assertNotIn("別の進捗", brief.render(self.root, self.root, {}))
 
+    def test_opposite_decisions_survive_the_same_follow_up(self):
+        user, error = map(json.loads, self.log.read_text().splitlines())
+        user["message"]["content"] = "その方針で実装して"
+        prefix = hook["note_prefix"]("s1", user["message"]["content"])
+        footer = "目的: CSV取込 ─ いま: 重複時の仕様を決定済み\nユーザーのタスク: なし"
+
+        def reply(text):
+            return dict(type="assistant", uuid="a0", cwd=str(self.root), sessionId="s1",
+                        message=dict(content=[dict(type="text", text=text)]))
+
+        for turn, choice in enumerate(("初回値を維持するため先頭行を残す", "最新値を採用するため末尾行を残す")):
+            rows = [reply("Private discussion\n" + footer), dict(user, uuid=str(turn)),
+                    reply(prefix + " " + choice), reply("Private progress"), error]
+            self.log.write_text("".join(json.dumps(r) + "\n" for r in rows))
+            main("claude", self.failure)
+            self.assertIn(choice, self.sent[turn])
+            self.assertNotIn("Private", self.sent[turn])
+
     def test_long_path_is_omitted_without_losing_the_briefing(self):
         brief = hook["Briefing"]()
         path = "claude/skills/delivery-workflow/scripts/route.py"
@@ -121,6 +139,38 @@ class Handoff(unittest.TestCase):
         summary = brief.render(self.root, self.root, {path: (b"1", 0)})
         self.assertIn("ファイル編集", summary)
         self.assertTrue(hook["shareable"](summary))
+
+    def test_codex_note_needs_matching_visible_progress_and_passes_the_secret_check(self):
+        self.pane["agent"] = "codex"
+        log = self.root / ".codex/sessions/rollout-test-s1.jsonl"
+        log.parent.mkdir(parents=True)
+        data = dict(hook_event_name="UserPromptSubmit", turn_id="t1", session_id="s1", prompt=PROMPT,
+                    transcript_path=str(log), cwd=str(self.root))
+        prefix = hook["note_prefix"]("s1", PROMPT)
+        start = dict(type="event_msg", payload=dict(type="task_started", turn_id="t1"))
+        end = dict(type="event_msg", payload=dict(type="task_complete", turn_id="t1",
+                   error=dict(codex_error_info="usage_limit_exceeded")))
+
+        def note(text, phase="commentary"):
+            return dict(type="response_item", payload=dict(type="message", role="assistant", phase=phase,
+                        content=[dict(type="output_text", text=prefix + " " + text)]))
+
+        def run(value):
+            context = dict(type="turn_context", payload=dict(turn_id="t1", cwd=str(self.root)))
+            missing = dict(type="response_item", payload=dict(type="message", role="assistant", phase="commentary"))
+            rows = [start, dict(type="turn_context", payload=dict(turn_id="t1", cwd="/other")), note("wrong cwd"),
+                    context, missing, note("final", "final_answer"), note("multi\nline"), note(value), end]
+            log.write_text("".join(json.dumps(r) + "\n" for r in rows))
+            _, request, brief = hook["codex"](data)
+            self.assertEqual(request, PROMPT)
+            return brief.note
+
+        self.assertEqual(run("先頭行を残す"), "先頭行を残す")
+        self.assertIsNone(run("あ" * 181))
+        run("確認コードは000000")
+        main("codex", data)
+        self.assertIn("機密情報", self.notices[-1])
+        self.assertEqual(len(self.panes), 1)
 
     def test_private_checkpoint_stops_transfer(self):
         current = self.log.read_text()

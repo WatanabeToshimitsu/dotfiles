@@ -68,12 +68,29 @@ git config --local agentHandoff.disabled true
 Remove the exclusion with `git config --local --unset agentHandoff.disabled`.
 This setting is private to the clone. Other clones have separate settings.
 
-### Local briefing
+### Preparing a handoff
 
-The normal Claude and Codex replies already record a short status before the
-limit. At handoff the hook builds a briefing in memory, with no extra model
-call or summary file. The receiving agent gets the latest request and:
+Like [Noyce's handoff](https://github.com/NoyceDev/noyce/blob/45b13982dbd1ecc79c5af31f6c7fcae80bb18de6/crates/core/src/handoff.rs#L114-L117),
+preserve a decision that would otherwise disappear from recent activity.
+Herdr asks Claude and Codex to include the agreed choice and reason in the
+existing `いま` footer. At prompt submission, if a quota window has **over
+0% and at most 15% left**, the hook also asks the current model to write a
+visible one-line note before using tools. For example:
 
+> 引き継ぎメモ[4ac21b] CSVは初回値を守るため先頭行を残す。次は重複IDのテストを追加する。
+
+The hint uses Claude's local status-line samples or the last Codex usage
+event in the final 512 KiB of the session log. Readings expire after 15
+minutes. No extra model call or file is needed. A long turn can cross the
+threshold after submission, a client may lack a reading, or the model can
+omit the note. None of these prevents the existing local briefing.
+
+**Nothing is sent to a different agent until a confirmed quota stop.** The
+hook builds the briefing in memory. The receiving agent gets the latest
+request and:
+
+- The first matching single-line note (up to 180 characters) from the
+  interrupted turn, if present. The tag identifies the session and request.
 - The previous reply's goal, progress and pending question when its structured
   footer is available for the same session and directory.
 - Up to six recent tool categories from the interrupted turn. An attempted
@@ -81,10 +98,12 @@ call or summary file. The receiving agent gets the latest request and:
 - Up to six filtered, tracked paths that an edit targeted and Git still
   reports as changed, plus tracked and untracked counts for the checkout.
 
-Antigravity provides the latest request and checkout counts only. Prior
-reply bodies, earlier user messages, reasoning, command text, file contents,
-tool output and permissions are omitted. The recipient must inspect local
-changes, ask about missing choices and obtain its own permissions.
+Antigravity provides the latest request and checkout counts only. The hook
+does not copy other prose, earlier user messages, reasoning, command text,
+file contents, tool output or permissions. It checks the whole briefing for
+sensitive text before opening a tab. A note can be wrong or out of date.
+The recipient must inspect local changes, ask about missing choices and
+obtain its own permissions.
 
 ### Setup
 

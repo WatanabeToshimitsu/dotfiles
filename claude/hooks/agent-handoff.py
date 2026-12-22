@@ -57,13 +57,77 @@ def transcript(data, base):
     return path
 
 
+def codex_session(data):
+    base = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    return transcript(data, base / "sessions")
+
+
+def recent_codex_share(data):
+    # Never start an app server on the synchronous prompt path.
+    with codex_session(data).open("rb") as stream:
+        stream.seek(max(0, os.fstat(stream.fileno()).st_size - 524288))
+        if stream.tell():
+            stream.readline()
+        lines = stream.readlines()
+    now = time.time()
+    for line in reversed(lines):
+        row = json.loads(line)
+        payload = row["payload"]
+        if row["type"] != "event_msg" or payload.get("type") != "token_count":
+            continue
+        limits = payload.get("rate_limits") or {}
+        stamp = datetime.fromisoformat(row["timestamp"].replace("Z", "+00:00"))
+        if not stamp.tzinfo or not 0 <= now - stamp.timestamp() <= 900 or limits.get("limit_id") != "codex":
+            return
+        return ROUTE["remaining"]([(w["used_percent"], w["resets_at"], w["window_minutes"])
+                                   for w in (limits.get("primary"), limits.get("secondary")) if w is not None], now)
+
+
+def note_prefix(session, prompt):
+    # Distinguish this request's progress note from quoted examples. This is not authorization.
+    tag = hashlib.sha256((session + "\0" + prompt).encode()).hexdigest()[:6]
+    return f"引き継ぎメモ[{tag}]"
+
+
+def handoff_hint(source, data):
+    if (source not in ("claude", "codex") or os.environ.get("AGENT_HANDOFF_CHILD")
+            or not data.get("session_id") or not eligible(data) or not shareable(data.get("prompt"))):
+        return
+    hint = ("For ongoing work with an agreed decision, keep the concrete choice and why in the existing "
+            "いま footer for possible handoff. Omit sensitive details. Respect required output formats.")
+    with suppress(*ERRORS):
+        if source == "codex":
+            left = recent_codex_share(data)
+        else:
+            offer = ROUTE["claude"]()
+            left = offer and offer[1]
+        if left is not None and 0 < left <= 15:
+            prefix = note_prefix(data["session_id"], data["prompt"])
+            hint += (f" Quota is low. Before using tools, send one standalone visible progress message starting "
+                     f"exactly with '{prefix} ' followed on the same line by the agreed choice, reason and next "
+                     "step in at most 180 characters. This line may go to another agent if interrupted. "
+                     "Do not quote chat, code, tool output, personal data, secrets or permissions. "
+                     "Skip if unsafe or a specific output format is required.")
+    return hint
+
+
 class Briefing:
     """Keep one visible checkpoint and bounded activity, never tool output or reasoning."""
 
     def __init__(self):
         self.previous = None
+        self.note = None
         self.activity = []
         self.edits = []
+
+    def progress(self, text, session, prompt):
+        if self.note or not isinstance(prompt, str) or not isinstance(text, str) or not text.startswith("引き継ぎメモ["):
+            return
+        prefix = note_prefix(session, prompt) + " "
+        if text.startswith(prefix):
+            value = text[len(prefix):].strip()
+            if 0 < len(value) <= 180 and len(value.splitlines()) == 1:
+                self.note = value
 
     def record(self, name, args):
         if name in ("Edit", "MultiEdit", "Write", "apply_patch"):
@@ -93,6 +157,8 @@ class Briefing:
                 lines.extend([f"【前回の目的】{goal}", f"【前回の進捗】{step}"])
                 if pending.rstrip("。") != "なし":
                     lines.append(f"【前回の確認事項】{pending}")
+        if self.note:
+            lines.append(f"【今回のAIの引き継ぎメモ】{self.note}")
         if self.activity:
             lines.append("【直近の操作・結果未確認】" + " → ".join(self.activity))
         paths = []
@@ -154,6 +220,8 @@ def claude(data):
                     if (block.get("type") == "text" and not row.get("isApiErrorMessage")
                             and row.get("cwd") == data["cwd"]):
                         last = row.get("uuid"), block["text"]
+                        if row.get("sessionId") == data["session_id"]:
+                            brief.progress(block["text"], data["session_id"], prompt)
                     elif block.get("type") == "tool_use":
                         name, args = block["name"], block["input"]
                         brief.record(name, args)
@@ -169,8 +237,7 @@ def claude(data):
 def codex(data):
     if data["hook_event_name"] != "UserPromptSubmit" or not data.get("turn_id"):
         return
-    base = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
-    path = transcript(data, base / "sessions")
+    path = codex_session(data)
     turn = data["turn_id"]
     active = limited = blocked = False
     brief = Briefing()
@@ -197,16 +264,20 @@ def codex(data):
             payload = row["payload"]
             kind = payload.get("type")
             if row["type"] == "compacted" or kind in ("context_compacted", "thread_rolled_back"):
-                brief.previous = previous_turn = context = None
-            elif row["type"] == "turn_context" and payload.get("turn_id") == previous_turn:
-                context = payload.get("cwd")
+                brief.previous = brief.note = previous_turn = context = None
+            elif row["type"] == "turn_context":
+                expected = turn if active else previous_turn
+                context = payload.get("cwd") if payload.get("turn_id") == expected else None
+                if active and context != data.get("cwd"):
+                    brief.note = None
             if row["type"] == "event_msg":
                 if kind == "task_started":
                     if active or limited:
                         return
                     active = payload.get("turn_id") == turn
+                    context = None
                     if not active:
-                        previous_turn, context = payload.get("turn_id"), None
+                        previous_turn = payload.get("turn_id")
                         brief.previous = None
                 elif not active and kind == "task_complete" and previous_turn and previous_turn == payload.get("turn_id"):
                     if context == data.get("cwd") and context and not payload.get("error"):
@@ -220,7 +291,13 @@ def codex(data):
                         return
                     limited = True
             elif active and row["type"] == "response_item":
-                if kind in ("function_call", "custom_tool_call"):
+                if (kind == "message" and payload.get("role") == "assistant" and payload.get("phase") == "commentary"
+                        and context and context == data.get("cwd")):
+                    parts = payload.get("content")
+                    if (isinstance(parts, list) and len(parts) == 1 and isinstance(parts[0], dict)
+                            and parts[0].get("type") == "output_text"):
+                        brief.progress(parts[0].get("text"), data["session_id"], data["prompt"])
+                elif kind in ("function_call", "custom_tool_call"):
                     brief.record(payload["name"], payload.get("input", ""))
                     if (payload["name"] in ("spawn_agent", "followup_task", "request_permissions")
                             or BACKGROUND.search(payload.get("input", "") + payload.get("arguments", ""))):
@@ -378,15 +455,19 @@ def snapshot(root, log):
     return os.stat(log).st_mtime_ns if log else None, status, stamps
 
 
-def handoff(source, data):
+def eligible(data):
     if (os.environ.get("HERDR_ENV") != "1" or not os.environ.get("HERDR_PANE_ID")
             or not os.environ.get("HERDR_SOCKET_PATH")
             or data.get("agent_id") or data.get("permission_mode") in ("plan", "dontAsk", "bypassPermissions")
             or not data.get("cwd") or not Path(data["cwd"]).is_absolute()):
+        return False
+    return enabled(data["cwd"])
+
+
+def handoff(source, data):
+    if not eligible(data):
         return
     cwd = Path(data["cwd"]).resolve(strict=True)
-    if not enabled(cwd):
-        return
     session = data.get("session_id") or data.get("conversationId")
     if not session:
         return

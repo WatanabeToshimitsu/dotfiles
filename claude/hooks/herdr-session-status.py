@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import subprocess
 import sys
 import time
@@ -223,6 +224,13 @@ def main():
             return
     elif event == "BeforeAgent":
         print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": FOOTER_HINT}}))
+    elif event == "UserPromptSubmit" and pane.get("agent") in ("claude", "codex"):
+        # A missing handoff helper must not prevent the normal sidebar update.
+        with suppress(Exception):
+            helper = runpy.run_path(str(Path(__file__).resolve().with_name("agent-handoff.py")))
+            hint = helper["handoff_hint"](pane["agent"], data)
+            if hint:
+                print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": hint}}))
     cwd = data.get("cwd") or pane.get("cwd") or ""
     tokens["project"] = project(cwd)
     directory = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "herdr-session-status"
