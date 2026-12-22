@@ -87,7 +87,9 @@ Native disabled skills are not enabled or overwritten. Ambiguous disabled-skill
 renames require reconciliation before new names can be enabled.
 
 The ticket skill needs the local `~/.claude/skills/ticket/reference.md`. Its
-content is never exported. The installed snapshot links to that local reference;
+content is never exported. It is the only local reference the generator
+accepts; any other skill's local reference fails generation until the
+generator is extended for it. The installed snapshot links to that local reference;
 without it, the skill is reported as unavailable. Project, admin and plugin
 skill namespaces remain under the native host's control; duplicate-name checks
 cover the two user directories, not every remote plugin catalog.
