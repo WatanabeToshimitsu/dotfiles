@@ -49,6 +49,7 @@ MANIFEST_CLAUDE_FILES=(
   hooks/remote-mutation-guard.py
   hooks/agent-model-guard.py
   hooks/japanese-guard.py
+  hooks/unchecked-report-guard.py
   hooks/herdr-session-status.py
   hooks/plan-budget.py
   rules/common/github-actions.md
