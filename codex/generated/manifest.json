@@ -40,7 +40,7 @@
     "skills/repository-audit/SKILL.md": "sha256:200164ed0c118c771c6ec4ed357059d03d7b96f87a807a88d05ded01cae79f9d",
     "skills/review-ml-results/SKILL.md": "sha256:bd9280ab4aba58db9c79dfb5f828836624fc2956af9c561e2a4629432dcf33b6",
     "skills/review-ml-results/references/resume.md": "sha256:544e044a3c36619decf5e84dfa544a2e5b8f925284b38c3b5f71993db053d44f",
-    "skills/review-ml-results/scripts/resume.py": "sha256:d6b1082280400d71535d68edecfa6cfb5698cc5e82fae70ae7e04c8ae105c9e7",
+    "skills/review-ml-results/scripts/resume.py": "sha256:8dfe6fa80a8f26cae185156e4e4d3618d20a867cad6dd2f4691b183b34bc78dd",
     "skills/review-ping/SKILL.md": "sha256:04592ae3340c55d9879641c4e8b2b2bd7e31c11579c4536f8b80f0b5f8b8ff07",
     "skills/ticket/SKILL.md": "sha256:c950f9258bd6d8a139b4854dbc1746897996a66ba96bac5cd1ceb7810ecba1bc",
     "skills/ticket/reference.example.md": "sha256:d6293002144cb4fef028510d4efba12ffd8c98a938ffef2c13f01c20f9767d74"
@@ -84,7 +84,7 @@
     "claude/skills/repository-audit/SKILL.md": "sha256:200164ed0c118c771c6ec4ed357059d03d7b96f87a807a88d05ded01cae79f9d",
     "claude/skills/review-ml-results/SKILL.md": "sha256:bd9280ab4aba58db9c79dfb5f828836624fc2956af9c561e2a4629432dcf33b6",
     "claude/skills/review-ml-results/references/resume.md": "sha256:544e044a3c36619decf5e84dfa544a2e5b8f925284b38c3b5f71993db053d44f",
-    "claude/skills/review-ml-results/scripts/resume.py": "sha256:d6b1082280400d71535d68edecfa6cfb5698cc5e82fae70ae7e04c8ae105c9e7",
+    "claude/skills/review-ml-results/scripts/resume.py": "sha256:8dfe6fa80a8f26cae185156e4e4d3618d20a867cad6dd2f4691b183b34bc78dd",
     "claude/skills/review-ping/SKILL.md": "sha256:1bdcedbd8496b6f2d69c5564ae87562175799badb60cdc5d01af6c21616b6a73",
     "claude/skills/ticket/SKILL.md": "sha256:e850d0133712e4d1437ed0a3f048ddb48409b12caad8ca24e9e2f26f4b982dde",
     "claude/skills/ticket/reference.example.md": "sha256:d6293002144cb4fef028510d4efba12ffd8c98a938ffef2c13f01c20f9767d74",

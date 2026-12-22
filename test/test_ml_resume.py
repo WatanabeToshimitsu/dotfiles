@@ -1,9 +1,12 @@
 import json
+import os
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "claude/skills/review-ml-results/scripts/resume.py"
@@ -49,6 +52,17 @@ class ResumeTest(unittest.TestCase):
                     self.cmd + ["different"]):
             self.assertIn("changed", self.run_step(cmd, success=False))
         self.assertEqual((self.root / "calls").read_text(), "run\n")
+
+    @unittest.skipUnless(hasattr(os, "O_SEARCH") or hasattr(os, "O_PATH"), "requires search-only descriptors")
+    def test_running_and_reusing_a_step_does_not_require_listing_the_output_directory(self):
+        directory = self.root / "drop"
+        directory.mkdir()
+        self.addCleanup(directory.chmod, 0o700)
+        directory.chmod(0o300)
+        self.cmd[3] = "drop/result"
+        self.code.write_text("from pathlib import Path\nPath('drop/result').write_text('ok')\n")
+        self.run_step()
+        self.assertIn("reuse", self.run_step())
 
     def test_renaming_an_input_can_change_its_label(self):
         self.code.write_text(
@@ -117,6 +131,74 @@ class ResumeTest(unittest.TestCase):
         receipt.write_text("{")
         self.run_step(cmd, success=False)
         self.assertEqual((self.root / "calls").read_text(), "run\n")
+
+    def test_retargeting_output_directory_cannot_mix_run_receipts(self):
+        self.cmd[3] = "latest/result"
+        self.code.write_text(
+            "import sys\n"
+            "from pathlib import Path\n"
+            "link = Path('latest')\n"
+            "(link / 'result').write_text(link.resolve().name)\n"
+            "if len(sys.argv) > 1:\n"
+            "    link.unlink()\n"
+            "    link.symlink_to('saved')\n"
+            "    sys.exit(int(sys.argv[1]))\n"
+        )
+        latest = self.root / "latest"
+        (self.root / "saved").mkdir()
+        latest.symlink_to("saved")
+        self.run_step()
+        for status in ("0", "1"):
+            with self.subTest(status=status):
+                run = self.root / status
+                run.mkdir()
+                latest.unlink()
+                latest.symlink_to(run)
+                self.run_step(self.cmd + [status], success=False)
+                self.assertIn("reuse", self.run_step())
+                self.assertFalse((run / "result.ml-run.json").exists())
+
+    def test_reuse_reads_the_output_from_the_same_directory_as_the_receipt(self):
+        self.cmd[3] = "latest/result"
+        self.code.write_text("from pathlib import Path\nPath('latest/result').write_text('original')\n")
+        for name in ("a", "b"):
+            (self.root / name).mkdir()
+        latest = self.root / "latest"
+        latest.symlink_to("a")
+        self.run_step()
+        (self.root / "a/result").write_text("changed")
+        (self.root / "b/result").write_text("original")
+        main = runpy.run_path(str(SCRIPT))["main"]
+        read_output = main.__globals__["output_hash"]
+
+        def read_while_switched(*args):
+            latest.unlink()
+            latest.symlink_to("b")
+            try:
+                return read_output(*args)
+            finally:
+                latest.unlink()
+                latest.symlink_to("a")
+
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.root)
+        with patch.object(sys, "argv", self.cmd[1:]), patch.dict(main.__globals__, output_hash=read_while_switched):
+            with self.assertRaisesRegex(SystemExit, "changed: output"):
+                main()
+
+    def test_cleanup_follows_the_reserved_directory_when_renamed(self):
+        self.cmd[3] = "run/result"
+        (self.root / "run").mkdir()
+        self.code.write_text(
+            "from pathlib import Path\n"
+            "Path('run').rename('moved')\n"
+            "Path('run').mkdir()\n"
+            "Path('run/result.ml-run.json').write_text('other')\n"
+            "raise SystemExit(1)\n"
+        )
+        self.run_step(success=False)
+        self.assertFalse((self.root / "moved/result.ml-run.json").exists())
+        self.assertEqual((self.root / "run/result.ml-run.json").read_text(), "other")
 
     def test_concurrent_second_run_cannot_start(self):
         with self.code.open("a") as f:
