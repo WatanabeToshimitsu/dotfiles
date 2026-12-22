@@ -48,6 +48,8 @@ first and use only the flags it lists.
    - to each code comment and JSDoc block in the added lines: its Japanese
      translation.
 
+   When one action has multiple outcomes, prefix its existing test
+   explanations with short outcome labels, e.g. `[409]`.
    Review findings stay out of difit unless the user asks; put them in chat.
    Never copy secrets, tokens, or credentials into a body or any argument.
 5. **Guide the reader in Japanese.** Link to difit. Within the scope above,
@@ -57,5 +59,9 @@ first and use only the flags it lists.
      mocks, inferences and untested paths. A test in the diff is not a run.
    - Trace caller → implementation → test with file and line references.
 
+   Only for branching behavior, show the shared entry once at its current
+   path, then each outcome, evidence and test in a compact text tree.
+   Reuse any test labels and point to them in difit's comments
+   list (`Shift+L`, select, `Enter` where supported). Keep line references.
    Account for remaining files briefly. Say if no comments were attached.
    Checking the launched page is not required.
