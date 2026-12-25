@@ -146,6 +146,9 @@ Reload the updated tab bar with `herdr server reload-config`.
   corresponding failed assistant record.
 - Codex watches the current turn's local transcript for up to one hour.
   Only a matching task completion with `usage_limit_exceeded` qualifies.
+  The thread ID in the terminal title must uniquely identify the same pane
+  as the session registration and inherited pane ID. If they disagree,
+  the hook skips both the notification and the transfer.
   Missing transcripts or a changed event format can prevent handoff.
 - Antigravity needs a fully idle top-level Stop with a quota error. Its
   destination model is `gemini-4-hydrogen-xhigh` and requires `agy usage --json`.

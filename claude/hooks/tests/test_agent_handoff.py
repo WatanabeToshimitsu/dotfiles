@@ -140,13 +140,17 @@ class Handoff(unittest.TestCase):
         self.assertIn("ファイル編集", summary)
         self.assertTrue(hook["shareable"](summary))
 
-    def test_codex_note_needs_matching_visible_progress_and_passes_the_secret_check(self):
-        self.pane["agent"] = "codex"
-        log = self.root / ".codex/sessions/rollout-test-s1.jsonl"
+    def codex_turn(self, prompt=PROMPT):
+        session = "018fabcd-1234-7000-8000-0123456789ab"
+        self.pane.update(agent="codex", agent_session=dict(value=session), terminal_title="repo | " + session)
+        log = self.root / f".codex/sessions/rollout-test-{session}.jsonl"
         log.parent.mkdir(parents=True)
-        data = dict(hook_event_name="UserPromptSubmit", turn_id="t1", session_id="s1", prompt=PROMPT,
-                    transcript_path=str(log), cwd=str(self.root))
-        prefix = hook["note_prefix"]("s1", PROMPT)
+        return log, dict(hook_event_name="UserPromptSubmit", turn_id="t1", session_id=session,
+                         prompt=prompt, transcript_path=str(log), cwd=str(self.root))
+
+    def test_codex_note_needs_matching_visible_progress_and_passes_the_secret_check(self):
+        log, data = self.codex_turn()
+        prefix = hook["note_prefix"](data["session_id"], PROMPT)
         start = dict(type="event_msg", payload=dict(type="task_started", turn_id="t1"))
         end = dict(type="event_msg", payload=dict(type="task_complete", turn_id="t1",
                    error=dict(codex_error_info="usage_limit_exceeded")))
@@ -191,11 +195,7 @@ class Handoff(unittest.TestCase):
                 self.assertFalse(hook["shareable"](marker))
 
     def test_codex_briefing_only_uses_previous_completed_turn(self):
-        self.pane["agent"] = "codex"
-        log = self.root / ".codex/sessions/rollout-test-s1.jsonl"
-        log.parent.mkdir(parents=True)
-        data = dict(hook_event_name="UserPromptSubmit", turn_id="t1", session_id="s1",
-                    prompt="続けてください", transcript_path=str(log), cwd=str(self.root))
+        log, data = self.codex_turn("続けてください")
         rows = [
             ("event_msg", dict(type="task_started", turn_id="t0")),
             ("turn_context", dict(turn_id="t0", cwd=str(self.root))),
@@ -318,12 +318,26 @@ class Handoff(unittest.TestCase):
         self.assertEqual(len(self.panes), 2)
         self.assertFalse(self.sent)
 
+    def test_codex_handoff_requires_the_registered_pane_to_own_the_thread_title(self):
+        log, data = self.codex_turn()
+        events = [dict(type="task_started", turn_id="t1"),
+                  dict(type="task_complete", turn_id="t1", error=dict(codex_error_info="usage_limit_exceeded"))]
+        log.write_text("".join(json.dumps(dict(type="event_msg", payload=p)) + "\n" for p in events))
+        other = dict(self.pane, pane_id="other", workspace_id="w2", agent_session=None)
+        self.panes.append(other)
+        with patch.dict(main.__globals__, destination=lambda _: ("claude", "test")):
+            for title in ("wrong thread", data["session_id"]):
+                self.pane["terminal_title"] = title
+                main("codex", data)
+                self.assertEqual(len(self.panes), 2)
+                self.assertFalse(self.sent or self.messages or self.notices)
+            other["terminal_title"] = "wrong thread"
+            self.pane["terminal_title"] = "repo | " + data["session_id"][:29] + "..."
+            main("codex", data)
+            self.assertEqual(len(self.sent), 1)
+
     def test_codex_only_matching_terminal_error(self):
-        self.pane["agent"] = "codex"
-        log = self.root / ".codex/sessions/rollout-test-s1.jsonl"
-        log.parent.mkdir(parents=True)
-        event = dict(hook_event_name="UserPromptSubmit", turn_id="t1", session_id="s1",
-                     prompt=PROMPT, transcript_path=str(log), cwd=str(self.root))
+        log, event = self.codex_turn()
         start = dict(type="task_started", turn_id="t1")
         for code in ("rate_limit_exceeded", None, "steered", "usage_limit_exceeded"):
             end = dict(type="task_complete", turn_id="t1", error=dict(codex_error_info=code))
@@ -337,10 +351,7 @@ class Handoff(unittest.TestCase):
             self.assertEqual(len(self.sent), int(code == "usage_limit_exceeded"))
 
     def test_codex_does_not_retry_permissions(self):
-        log = self.root / ".codex/sessions/rollout-test-s1.jsonl"
-        log.parent.mkdir(parents=True)
-        data = dict(hook_event_name="UserPromptSubmit", turn_id="t1", session_id="s1",
-                    prompt=PROMPT, transcript_path=str(log))
+        log, data = self.codex_turn()
         for action in [dict(type="function_call_output", output="exec command rejected: blocked by policy"),
                        dict(type="function_call_output", output="exec_command failed: denied by policy"),
                        dict(type="function_call", name="request_permissions", arguments="{}")]:
@@ -351,8 +362,7 @@ class Handoff(unittest.TestCase):
                                error=dict(codex_error_info="usage_limit_exceeded")))]
                 log.write_text("".join(json.dumps(row) + "\n" for row in events))
                 self.assertEqual(hook["codex"](data)[:2], ("t1", None))
-                self.pane["agent"] = "codex"
-                main("codex", dict(data, cwd=str(self.root)))
+                main("codex", data)
                 self.assertIn("未送信", self.notices[-1])
                 self.assertFalse(self.sent)
 

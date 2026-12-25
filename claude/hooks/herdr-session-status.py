@@ -49,17 +49,21 @@ def report(kind, target, tokens):
     herdr(kind, "report-metadata", target, "--source", SOURCE, *args)
 
 
+def codex_pane(panes, session):
+    # The shared daemon can register the right session on the wrong pane.
+    if not session or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", session):
+        return None
+    # Codex 0.179 truncates thread-id to 32 characters including the dots.
+    titles = (session, session[:29] + "...")
+    matches = [p for p in panes if p.get("agent") == "codex"
+               and (p.get("terminal_title") or "").rsplit(" ", 1)[-1] in titles]
+    return matches[0] if len(matches) == 1 else None
+
+
 def target_pane(inherited, session, codex):
     panes = herdr("pane", "list")["panes"]
     if codex:
-        # The shared daemon can register the right session on the wrong pane.
-        if not session or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", session):
-            return None
-        # Codex 0.179 truncates thread-id to 32 characters including the dots.
-        titles = (session, session[:29] + "...")
-        matches = [p for p in panes if p.get("agent") == "codex"
-                   and (p.get("terminal_title") or "").rsplit(" ", 1)[-1] in titles]
-        return matches[0] if len(matches) == 1 else None
+        return codex_pane(panes, session)
     if session:
         matches = [p for p in panes if (p.get("agent_session") or {}).get("value") == session]
         if matches:

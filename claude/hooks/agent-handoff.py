@@ -21,6 +21,7 @@ import unicodedata
 
 HOOKS = Path(__file__).resolve().parent
 ROUTE = runpy.run_path(str(HOOKS.parent / "skills/delivery-workflow/scripts/route.py"))
+STATUS = runpy.run_path(str(HOOKS / "herdr-session-status.py"))
 ERRORS = (ValueError, TypeError, KeyError, AttributeError, OSError, subprocess.SubprocessError,
           EOFError, OverflowError, RecursionError)
 BACKGROUND = re.compile(r"\b(?:nohup|disown|setsid|launchgate|tmux|run_in_background)\b|(?<![&>])&(?![&>])")
@@ -151,10 +152,9 @@ class Briefing:
     def render(self, root, cwd, stamps):
         lines = []
         if isinstance(self.previous, str):
-            status = runpy.run_path(str(HOOKS / "herdr-session-status.py"))
-            reply = status["reply_text"]({"last_assistant_message": self.previous})
+            reply = STATUS["reply_text"]({"last_assistant_message": self.previous})
             # Examples inside a code block are not checkpoints.
-            fields = status["status_fields"](reply) if status["TASK"].match(reply.rpartition("\n")[2]) else None
+            fields = STATUS["status_fields"](reply) if STATUS["TASK"].match(reply.rpartition("\n")[2]) else None
             if fields and all(0 < len(value) <= 180 for value in fields):
                 goal, step, pending = fields
                 lines.extend([f"【前回の目的】{goal}", f"【前回の進捗】{step}"])
@@ -397,6 +397,8 @@ def session_pane(source, session, cwd, panes):
     if len(matches) != 1:
         return
     pane = matches[0]
+    if source == "codex" and STATUS["codex_pane"](panes, session) is not pane:
+        return
     if (pane["agent"] != AGENTS[source][0] or pane["pane_id"] != os.environ["HERDR_PANE_ID"]
             or Path(pane.get("foreground_cwd") or pane["cwd"]).resolve() != cwd):
         return
