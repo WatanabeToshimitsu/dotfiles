@@ -177,7 +177,7 @@ fi
 
 alias bd='cd ..' # * need enhancd
 
-alias hc='fzf-history-widget'
+alias hist='fzf-history-widget'
 
 alias k='kubectl'
 alias kc='kubectx'
