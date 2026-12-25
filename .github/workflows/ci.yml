@@ -198,7 +198,8 @@ jobs:
           npx --yes json5@2.2.3 vscode/keybindings.json > /dev/null
 
   smoke-macos:
-    runs-on: macos-latest
+    # Return to macos-latest once GitHub's arm64 capacity recovers.
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
