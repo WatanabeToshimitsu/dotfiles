@@ -576,7 +576,6 @@
       "effortLevel": "xhigh"
     }
   },
-  "advisorModel": "fable",
   "askUserQuestionTimeout": "never",
   "autoUpdatesChannel": "latest",
   "tui": "fullscreen",
