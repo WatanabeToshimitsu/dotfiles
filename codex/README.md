@@ -103,6 +103,32 @@ no model turns and does not prove that a model will obey every converted
 instruction. It does not apply to the real Mac profile or establish that a real
 GitHub merge has completed.
 
+## Use one skill from a local plugin
+
+For a trusted plugin loaded with Claude Code's `--plugin-dir`, set `skill_dir`
+in your shell to the absolute path of the folder containing the chosen
+`SKILL.md`. Keep the path and plugin files out of this repository.
+
+Check `/skills` in the target project and `[[skills.config]]` in
+`~/.codex/config.toml`. Stop if the name is taken or the skill is disabled by
+name or path. [User skills](https://learn.chatgpt.com/docs/build-skills)
+are visible across your projects.
+
+```sh
+test -f "${skill_dir:?}/SKILL.md" &&
+  mkdir -p "$HOME/.agents/skills" &&
+  ln -s "$skill_dir" "$HOME/.agents/skills/"
+```
+
+For a generic name or Claude-specific tools, you can skip the link and write
+a private `~/.agents/skills/<specific-name>/SKILL.md` with a distinct `name`
+and a `description` naming the applicable repositories. In the body, specify
+the Codex tools to use and the absolute path to the original `SKILL.md`.
+
+Start a new Codex session and check `/skills`. Verify that the rules and
+drafting instructions resolve relative to the original skill directory.
+Reading agent instructions does not register Claude agents in Codex.
+
 ## Restore and uninstall
 
 ```sh
