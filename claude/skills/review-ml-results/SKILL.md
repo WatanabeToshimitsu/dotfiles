@@ -23,6 +23,16 @@ meets its stated criteria. Use the checks that could change the answer.
   predictions from missing labels. State the common classes, score range,
   and sampling times for a fair comparison. Evaluate wider coverage separately.
 
+## Before a full run
+
+Write the results page with made-up numbers, marked as such, before a costly
+run. Give the conclusion and the decision for three outcomes: works, no better
+than the cheap proxy, undecided. Trace one real example to its score by hand,
+and simulate how often the decision rule gives each outcome at pilot rates.
+After the user answers on the page, fix the primary measure, comparisons,
+exclusions and decision rule. Report any later change as exploratory, with
+its reason.
+
 ## Interpret the result
 
 - Recompute the headline from counts. Name the denominator, exclusions, and
