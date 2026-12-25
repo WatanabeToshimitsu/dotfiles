@@ -17,6 +17,7 @@ import tomllib
 import uuid
 
 import generate
+import local_skills
 
 
 BASE = '.codex/dotfiles-sync'
@@ -93,11 +94,16 @@ def merge_block(existing, block, state):
     return block + '\n\n' + existing
 
 
-def disabled_skills(config):
+def disabled_skills(home, config):
     disabled = set()
     for entry in config.get('skills', {}).get('config', []):
-        if entry.get('enabled') is False and isinstance(entry.get('path'), str):
-            path = Path(entry['path']).expanduser()
+        if entry.get('enabled') is not False:
+            continue
+        if isinstance(entry.get('name'), str):
+            disabled.add(entry['name'])
+        if isinstance(entry.get('path'), str):
+            raw = entry['path']
+            path = home / raw[2:] if raw.startswith('~/') else Path(raw)
             directory = path.parent if path.name == 'SKILL.md' else path
             disabled.add(directory.name)
             name = skill_name(directory / 'SKILL.md')
@@ -115,16 +121,26 @@ def skill_name(path):
     return next((v for v in match.groups() if v), None) if match else None
 
 
-def check_duplicate_names(home, skills, owned):
+def native_names(home, owned):
+    names = set()
     for base in (home / '.agents/skills', home / '.codex/skills'):
         if not base.is_dir():
             continue
-        for entry in base.iterdir():
-            if str(entry.relative_to(home)) in owned:
-                continue
-            name = skill_name(entry / 'SKILL.md')
-            if name in skills:
-                raise ValueError(f'skill name collision: {name}')
+        seen = set()
+        for directory, children, files in os.walk(base, followlinks=True):
+            path = Path(directory)
+            if path == base:
+                children[:] = [d for d in children if str((path / d).relative_to(home)) not in owned]
+                if base == home / '.agents/skills':
+                    names.update(children + files)
+            # Match Codex discovery depth and avoid following cycles in linked skills.
+            real = path.resolve()
+            if real in seen or len(path.relative_to(base).parts) >= 6:
+                children.clear()
+            seen.add(real)
+            if 'SKILL.md' in files and (name := skill_name(path / 'SKILL.md')):
+                names.add(name)
+    return names
 
 
 def verify_snapshot(home, state):
@@ -233,15 +249,13 @@ def plan(root, home, *, preflight=False):
     prior_agents = capture(target(home, '.codex/AGENTS.md'))
     existing = local_text(home, prior_agents)
     manifest = json.loads(output['manifest.json'])
-    generation = generate.digest(output['manifest.json'])
-    snapshot = home / BASE / 'snapshots' / generation
     current = home / BASE / 'current'
     if target(home, BASE + '/snapshots').is_symlink():
         raise ValueError('snapshot directory collision')
     config_path = home / '.codex/config.toml'
     config = tomllib.loads(config_path.read_text()) if config_path.exists() else {}
     enabled = config.get('features', {}).get('hooks') is not False
-    disabled = disabled_skills(config)
+    disabled = disabled_skills(home, config)
     skipped = {s: 'disabled in native Codex settings' for s in manifest['skills'] if s in disabled}
     dependencies = {}
     for skill, references in manifest['local_dependencies'].items():
@@ -250,16 +264,31 @@ def plan(root, home, *, preflight=False):
                 skipped[skill] = 'missing machine-local dependency: ' + source
             else:
                 dependencies[f'skills/{skill}/{relative}'] = str(home / source)
-    active = set(manifest['skills']) - set(skipped)
     owned = state['links'] if state else {}
-    check_duplicate_names(home, active, owned)
+    native = native_names(home, owned)
+    collisions = native & (set(manifest['skills']) - set(skipped))
+    if collisions:
+        raise ValueError(f'skill name collision: {min(collisions)}')
+
+    # Extend only the private snapshot, after checking the committed generation.
+    local = local_skills.discover(home, config, native | set(manifest['skills']), disabled, skipped)
+    if local:
+        manifest['skills'] = sorted(set(manifest['skills']) | local.keys())
+        for name, data in local.items():
+            if name not in skipped:
+                path = f'skills/{name}/SKILL.md'
+                output[path] = data
+                manifest['files'][path] = 'sha256:' + generate.digest(data)
+        output['manifest.json'] = generate.json_bytes(manifest)
+    active = set(manifest['skills']) - set(skipped)
     if state and (set(state['skills']) - set(manifest['skills'])) & disabled:
         if (set(manifest['skills']) - set(state['skills'])) - disabled:
             raise ValueError('review a possible disabled skill rename before enabling the new name')
 
     # Local references change snapshot identity without entering any public artifact.
     snapshot_key = generate.digest(output['manifest.json'] + generate.json_bytes(dependencies))
-    snapshot = snapshot.parent / snapshot_key
+    generation = generate.digest(output['manifest.json'])
+    snapshot = home / BASE / 'snapshots' / snapshot_key
     block_text = output['AGENTS.md'].decode().replace('~/.codex/dotfiles-sync/current/', str(current) + '/')
     block = BEGIN + '\n' + block_text.rstrip() + '\n' + END
     merged_text = merge_block(existing, block, state)

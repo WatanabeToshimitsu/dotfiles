@@ -23,7 +23,7 @@ Codex の Herdr 連携には端末タイトル設定と `/hooks` の承認が必
   - `claude/CLAUDE.md`: 毎回読み込まれる共通ルール
   - `claude/skills/`: 作業手順
   - `claude/hooks/`: 危険な操作を止めるチェック
-- Codex 向けの設定は `claude/` から生成する。`codex/generated/` は直接編集しない
+- Codex は `claude/` と[端末内のスキル](codex/README.md#machine-local-skills)を同期する。`codex/generated/` は編集しない
 - 外部からは ponytail（変更を最小限に抑えるプラグイン）を入れ、pstack からは考え方を 10 項目だけ取り込んでいる
 - ルールを追加するのは、同じ課題をルールあり・なしで実行して、結果がよくなったときだけ
 

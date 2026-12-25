@@ -66,10 +66,10 @@ python3 scripts/codex-sync/install.py check
 
 The installer targets the default `~/.codex` profile. `--home` is available for
 disposable fixtures; arbitrary `CODEX_HOME` profiles are not synchronized.
-Apply requires `main` at the last fetched `origin/main`. It reads committed Git
-objects, so private working-tree model preferences and uncommitted source edits
-cannot enter the installed snapshot. `dotfiles-update` preserves existing Git
-hooks and stops if the merge conflicts. It installs no watcher or scheduled job.
+Apply requires `main` at the last fetched `origin/main`. It reads the shared
+configuration from committed Git objects and discovers machine-local skills
+separately. `dotfiles-update` preserves existing Git hooks and stops if the
+merge conflicts. It installs no watcher or scheduled job.
 `install.sh --symlinks-only` refreshes an existing Codex sync installation.
 
 Commits that leave the managed configuration unchanged need no reapplication:
@@ -102,6 +102,38 @@ ephemeral thread and untrusted hook status in a disposable fixture. It makes
 no model turns and does not prove that a model will obey every converted
 instruction. It does not apply to the real Mac profile or establish that a real
 GitHub merge has completed.
+
+## Machine-local skills
+
+With Codex installed, run `bash install.sh` on main and start a new Codex
+session. Rerun it, `bash install.sh --codex-only` or `dotfiles-update` after
+adding, updating or removing skills. No per-skill registration is needed.
+
+The installer looks for `skills/<name>/SKILL.md` in three places:
+
+- Your `~/.claude` directory.
+- Local plugin directories in a literal `alias claude='claude --plugin-dir ~/…'`
+  in `~/.zshrc.local`. Repeat the flag for multiple directories. It accepts
+  absolute paths, `~/` and `$HOME/`, including a folder of plugins with manifests.
+  It never runs the shell file. An enabled inline plugin takes precedence over
+  a same-named installed copy, following [Claude's loading order](https://code.claude.com/docs/en/plugins/loading#name-conflicts).
+- User installations in Claude's v2 plugin registry explicitly enabled in
+  user settings. Plugins configured in Codex stay native, including disabled ones.
+
+Only use trusted sources. These are user skills, visible across projects.
+The private snapshot stores entry points with the original names and descriptions.
+They direct Codex to read the original instructions, references and agent files
+in place. Body edits are live. Removing the source makes the entry unusable
+until the next sync removes it. Keep local settings, snapshots and backups private.
+No local metadata enters `codex/generated/`.
+
+Codex uses its own tools and permissions. The entry points explain how to follow
+agent instructions and adapt author credits while keeping reviewer identities
+and approval steps. They do not install runtimes or grant access to missing tools.
+Local imports skip conflicting names, disabled or invocation-restricted skills,
+and unsupported metadata. Use lowercase letters, digits and hyphens in names
+and a plain or folded description. The installer skips dynamic shell expressions,
+archives, custom layouts, account caches and project settings.
 
 ## Restore and uninstall
 
@@ -164,7 +196,8 @@ Only the response language becomes a generated instruction. Authentication,
 approval rules (apart from the permission parity file below), sandbox settings,
 models, reasoning effort, runtime environment,
 marketplaces, connectors, plugins and host UI preferences remain native. Claude
-hooks and agent definitions are not read or installed into Codex.
+hooks and agent definitions are not installed into Codex. Local skills may
+refer to agent instructions on disk.
 Hook trust hashes are never generated or registered. Existing native hook trust
 and skill disable settings remain untouched. Apart from the plugin and MCP
 server decisions below, no per-setting, per-hook or per-agent exclusion
