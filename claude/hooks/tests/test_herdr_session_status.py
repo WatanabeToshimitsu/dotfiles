@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -243,6 +244,45 @@ class HerdrSessionStatusTest(unittest.TestCase):
         self.assertEqual((self.status(calls), self.status(calls, ("workspace", "w1"))), (cleared, cleared))
         self.assertEqual(sum(call[1] == "report-metadata" for call in calls), 2)
 
+    def test_prompt_requests_an_early_note_only_with_fresh_low_quota(self):
+        root = self.log.parent.resolve()
+        self.git("init", "-q", str(root))
+        now = datetime.now(timezone.utc)
+        log = root / ".codex/sessions/rollout-test-s1.jsonl"
+        log.parent.mkdir(parents=True)
+        self.env.update(HOME=str(root), CODEX_HOME=str(root / ".codex"), CLAUDE_PLAN_BUDGET_DIR=str(root),
+                        FAKE_HERDR_WORKSPACE=json.dumps(dict(label="test", pane_count=1)),
+                        PATH=f"{root}:{self.env['PATH']}", AGENT_HANDOFF_CHILD="")
+        data = dict(hook_event_name="UserPromptSubmit", prompt="それで進めて", session_id="s1", turn_id="t1",
+                    cwd=str(root), transcript_path=str(log))
+
+        def hint(source):
+            self.env["FAKE_PANES"] = json.dumps([dict(pane_id="w1:p1", workspace_id="w1", agent=source)])
+            result = subprocess.run([sys.executable, "-I", SCRIPT], input=json.dumps(data), text=True,
+                                    env=self.env, capture_output=True, check=True)
+            if not result.stdout:
+                return ""
+            return json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
+
+        for age, used, expected in [(0, 85, True), (0, 84, False), (901, 99, False), (0, 100, False)]:
+            window = dict(used_percent=used, window_minutes=300, resets_at=now.timestamp() + 3600)
+            payload = dict(type="token_count", rate_limits=dict(limit_id="codex", primary=window))
+            log.write_text(json.dumps(dict(type="event_msg", payload=payload,
+                                           timestamp=(now - timedelta(seconds=age)).isoformat())) + "\n")
+            context = hint("codex")
+            self.assertIn("いま", context)
+            self.assertEqual("引き継ぎメモ[" in context, expected)
+
+        (root / "claude").symlink_to(sys.executable)
+        sample = dict(ts=now.timestamp(), h5=10, d7=90, h5_reset=now.timestamp() + 400, d7_reset=now.timestamp() + 3600)
+        (root / "samples.jsonl").write_text(json.dumps(sample) + "\n")
+        self.assertIn("引き継ぎメモ[", hint("claude"))
+        self.env["AGENT_HANDOFF_CHILD"] = "1"
+        self.assertEqual(hint("claude"), "")
+        self.env["AGENT_HANDOFF_CHILD"] = ""
+        self.git("-C", str(root), "config", "--local", "agentHandoff.disabled", "true")
+        self.assertEqual(hint("claude"), "")
+
     def test_clears_the_previous_sessions_status_when_a_session_starts(self) -> None:
         calls = self.run_hook(hook_event_name="SessionStart", source="startup", last_assistant_message=None)
 
@@ -343,7 +383,7 @@ class HerdrSessionStatusTest(unittest.TestCase):
                 group, = hooks[event]
                 if event == "SessionStart":
                     self.assertTrue(matcher_selects(group.get("matcher"), "startup"))
-                handler, = group["hooks"]
+                handler, = [h for h in group["hooks"] if "herdr-session-status.py" in h["command"]]
                 calls = self.run_hook(hook_event_name=event, session_id=session,
                                       command=["sh", "-c", handler["command"]])
                 status = self.status(calls, ("workspace", "w2"))

@@ -14,7 +14,7 @@ bash install.sh
 
 端末ごとの設定や秘密情報は `~/.zshrc.local` に書きます。このファイルは Git で管理しません。1Password から生成する場合は `dotfiles-secrets.sh` を実行してください。
 
-[Herdr 連携](docs/herdr.md)では Codex の端末タイトル設定と `/hooks` 3件の承認が必要です。
+Codex の Herdr 連携には端末タイトル設定と `/hooks` の承認が必要です。[自動引き継ぎと除外設定](docs/herdr.md)
 
 ## 全体像
 

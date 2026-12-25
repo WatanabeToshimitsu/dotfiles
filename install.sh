@@ -510,6 +510,10 @@ setup_profile() {
   if [ "$1" = full ]; then
     CODEX_HOME="$HOME/.codex" setup_herdr "$mode" || return 1
   fi
+  if [ -f "$DOTFILES_DIR/gemini/antigravity-hooks.json" ] &&
+    command -v agy >/dev/null && command -v herdr >/dev/null; then
+    python3 -I "$DOTFILES_DIR/scripts/install-handoff.py" || return 1
+  fi
   # Herdr adds its own SessionStart group. Append ours afterward.
   if [ "$mode" != skip ]; then
     run_codex_sync apply || return 1

@@ -15,6 +15,12 @@ source "$DOTFILES_DIR/symlink-manifest.sh"
 # shellcheck source=scripts/codex-sync/python-runtime.sh
 source "$DOTFILES_DIR/scripts/codex-sync/python-runtime.sh"
 
+if [ -f "$HOME/.gemini/config/.dotfiles-agent-handoff.json" ]; then
+  handoff_args=(uninstall)
+  [ "$DRY_RUN" -eq 1 ] && handoff_args+=(--dry-run)
+  python3 -I "$DOTFILES_DIR/scripts/install-handoff.py" "${handoff_args[@]}" || exit $?
+fi
+
 if [ -f "$HOME/.codex/dotfiles-sync/state.json" ]; then
   codex_args=(uninstall)
   [ "$DRY_RUN" -eq 1 ] && codex_args+=(--dry-run)

@@ -18,3 +18,14 @@ codex_sync_python() {
   printf '%s\n' 'Python 3.11+ is unavailable; next: check python3 --version and install a supported Python' >&2
   return 1
 }
+
+# Even the previous dotfiles-update sources this file after fast-forwarding.
+if [[ ${BASH_SOURCE[1]:-} == */dotfiles-update && -n ${dotfiles_update_root:-} &&
+      -L "$HOME/.claude/hooks/herdr-session-status.py" ]]; then
+  python=$(codex_sync_python) || exit $?
+  "$python" "$dotfiles_update_root/scripts/codex-sync/install.py" preflight --root "$dotfiles_update_root" >/dev/null
+  git -C "$dotfiles_update_root" diff --exit-code --no-patch HEAD -- \
+    scripts/install-handoff.py gemini/antigravity-hooks.json claude/hooks/agent-handoff.py ||
+    { echo "Review local handoff changes before updating." >&2; exit 1; }
+  "$python" -I "$dotfiles_update_root/scripts/install-handoff.py"
+fi

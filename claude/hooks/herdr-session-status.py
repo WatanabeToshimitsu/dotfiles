@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import subprocess
 import sys
 import time
@@ -48,17 +49,21 @@ def report(kind, target, tokens):
     herdr(kind, "report-metadata", target, "--source", SOURCE, *args)
 
 
+def codex_pane(panes, session):
+    # The shared daemon can register the right session on the wrong pane.
+    if not session or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", session):
+        return None
+    # Codex 0.179 truncates thread-id to 32 characters including the dots.
+    titles = (session, session[:29] + "...")
+    matches = [p for p in panes if p.get("agent") == "codex"
+               and (p.get("terminal_title") or "").rsplit(" ", 1)[-1] in titles]
+    return matches[0] if len(matches) == 1 else None
+
+
 def target_pane(inherited, session, codex):
     panes = herdr("pane", "list")["panes"]
     if codex:
-        # The shared daemon can register the right session on the wrong pane.
-        if not session or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", session):
-            return None
-        # Codex 0.179 truncates thread-id to 32 characters including the dots.
-        titles = (session, session[:29] + "...")
-        matches = [p for p in panes if p.get("agent") == "codex"
-                   and (p.get("terminal_title") or "").rsplit(" ", 1)[-1] in titles]
-        return matches[0] if len(matches) == 1 else None
+        return codex_pane(panes, session)
     if session:
         matches = [p for p in panes if (p.get("agent_session") or {}).get("value") == session]
         if matches:
@@ -127,7 +132,7 @@ def can_retry(reply):
     return False
 
 
-def footer(reply):
+def status_fields(reply):
     # Some clients append one short closing note after a separately fenced footer.
     body, _, note = reply.rpartition("\n\n")
     if body.endswith("\n```") and "\n" not in note and len(note) <= 160:
@@ -141,8 +146,15 @@ def footer(reply):
         lines.pop()
     goal, task = (GOAL.match(lines[-2]), TASK.match(lines[-1])) if len(lines) > 1 else (None, None)
     if not (goal and task) or goal[1].startswith("<"):
+        return None
+    return goal.group(1).strip(), goal.group(2).strip(), task.group(1).strip()
+
+
+def footer(reply):
+    fields = status_fields(reply)
+    if not fields:
         return dict(EMPTY, now="応答済み")
-    name, step, task = goal.group(1).strip(), goal.group(2).strip(), task.group(1).strip()
+    name, step, task = fields
 
     if task.rstrip("。") == "なし":
         # Not 完了 anywhere in いま: "#1 完了、#2 は未着手" is partial; claude/CLAUDE.md leads with 完了 only when done.
@@ -225,6 +237,13 @@ def main():
             return
     elif event == "BeforeAgent":
         print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": FOOTER_HINT}}))
+    elif event == "UserPromptSubmit" and pane.get("agent") in ("claude", "codex"):
+        # A missing handoff helper must not prevent the normal sidebar update.
+        with suppress(Exception):
+            helper = runpy.run_path(str(Path(__file__).resolve().with_name("agent-handoff.py")))
+            hint = helper["handoff_hint"](pane["agent"], data)
+            if hint:
+                print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": hint}}))
     cwd = data.get("cwd") or pane.get("cwd") or ""
     tokens["project"] = project(cwd)
     directory = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "herdr-session-status"

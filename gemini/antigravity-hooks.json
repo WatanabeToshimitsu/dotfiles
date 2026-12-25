@@ -1,0 +1,11 @@
+{
+  "agent-handoff": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python3 -I -X utf8 \"$HOME/.claude/hooks/agent-handoff.py\" gemini",
+        "timeout": 100
+      }
+    ]
+  }
+}

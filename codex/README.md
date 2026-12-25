@@ -179,12 +179,13 @@ References: [instruction discovery](https://learn.chatgpt.com/docs/agent-configu
 
 Run `bash install.sh` from a fresh main clone. When Herdr or Codex is available,
 the full installer sets up shared instructions and skills on the first run.
-It links `~/.claude/hooks/herdr-session-status.py` and runs Herdr's own
-integration before Codex sync. On a previously linked installation, run
-`bash install.sh --codex-only` after updating main.
+It links the Herdr status and [quota handoff](../docs/herdr.md#automatic-quota-handoff)
+scripts and runs Herdr's own integration before Codex sync. After updating
+main, run `bash install.sh --symlinks-only` before `bash install.sh --codex-only`
+to pick up new scripts.
 
 Sync appends missing groups from [herdr-hooks.json](herdr-hooks.json) to
-`~/.codex/hooks.json` when the script is linked to this checkout. It preserves
+`~/.codex/hooks.json` when both scripts are linked to this checkout. It preserves
 existing hooks and records only its own additions for uninstall. Resolve a
 symlink, invalid JSON or conflicting Herdr command before retrying. Backups
 may include private hook commands. Keep them local.
@@ -197,18 +198,19 @@ existing `[tui]` section. With the default items, use this line:
 terminal_title = ["activity", "project-name", "thread-id"]
 ```
 
-An explicit `[features] hooks = false` skips Codex hook setup. Review the
-linked script and trust the three commands ending in `--codex` in `/hooks`
-(SessionStart, UserPromptSubmit and Stop), including after upgrading from
-the old commands. Also review Herdr's own SessionStart command if it is new.
+An explicit `[features] hooks = false` skips Codex hook setup. Inspect both
+linked scripts. In `/hooks`, review and trust the three status commands ending
+in `--codex` (SessionStart, UserPromptSubmit and Stop) and the asynchronous
+`agent-handoff.py` command under UserPromptSubmit. Review changed commands
+after upgrading and Herdr's own SessionStart command if it is new.
 The installer never grants trust or edits the title. Restart the Codex CLI
 in each pane. Check that `herdr pane list` shows the thread ID at the end
 of each Codex terminal title. Codex 0.179 shows 29 characters and `...`.
 If zero or multiple Codex panes match, the hook skips the update.
 
-The first two events
-clear stale status. Stop reads the final status lines and names a single-pane
-workspace, preserving custom names. Herdr's own integration tracks agent state.
+SessionStart and UserPromptSubmit clear stale status. Stop reads the final
+status lines and names a single-pane workspace, preserving custom names.
+Herdr's own integration tracks agent state.
 
 ## Permission parity with Claude Code
 

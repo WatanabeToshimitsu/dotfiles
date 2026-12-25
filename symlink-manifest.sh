@@ -51,6 +51,7 @@ MANIFEST_CLAUDE_FILES=(
   hooks/japanese-guard.py
   hooks/unchecked-report-guard.py
   hooks/herdr-session-status.py
+  hooks/agent-handoff.py
   hooks/plan-budget.py
   rules/common/github-actions.md
   rules/common/hooks.md

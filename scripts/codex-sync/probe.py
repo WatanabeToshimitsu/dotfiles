@@ -74,8 +74,7 @@ def run():
         repo, home, project = workspace / 'repo', workspace / 'user', workspace / 'project'
         repo.mkdir(); home.mkdir(); project.mkdir()
         entries = generate.tracked(generate.ROOT)
-        script = 'claude/hooks/herdr-session-status.py'
-        for name in [*manifest['inputs'], install.HERDR, script]:
+        for name in [*manifest['inputs'], install.HERDR, *install.HERDR_SCRIPTS]:
             path = repo / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(generate.read(generate.ROOT, name, entries))
@@ -95,9 +94,10 @@ def run():
                 path = home / source
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text('Disposable reference fixture; no real connector identifiers.\n')
-        link = home / ('.' + script)
-        link.parent.mkdir(parents=True, exist_ok=True)
-        link.symlink_to(repo / script)
+        for script in install.HERDR_SCRIPTS:
+            link = home / ('.' + script)
+            link.parent.mkdir(parents=True, exist_ok=True)
+            link.symlink_to(repo / script)
         state = home / '.codex'
         state.mkdir()
         (state / 'AGENTS.md').write_text('# Local fixture instructions\nPreserve this suffix.\n')
@@ -127,7 +127,7 @@ def run():
             check('no_skill_parse_errors', not listed['errors'])
             hooks = rpc.call('hooks/list', {'cwds': [str(project)]})['data'][0]
             own_hooks = [p for p in hooks['hooks'] if p['sourcePath'] == str(hook)]
-            check('new_hook_remains_untrusted', len(own_hooks) == 4 and
+            check('new_hook_remains_untrusted', len(own_hooks) == 5 and
                   all(p['trustStatus'] == 'untrusted' for p in own_hooks))
             original, = [p for p in own_hooks if p['command'] == 'printf codex-sync-probe']
             hook.write_bytes(installed.replace(b'printf codex-sync-probe', b'printf changed-codex-sync-probe'))
