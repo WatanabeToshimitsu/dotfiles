@@ -32,13 +32,14 @@ class ReviewWorkspaceTest(unittest.TestCase):
 
     def test_workspace_uses_committed_lines_and_serves_only_the_guide(self):
         self.git("config", "diff.interHunkContext", "3")
+        self.git("config", "diff.suppressBlankEmpty", "true")
         caller = "call\n[done].py"
-        base = self.commit(item="before\nsame\nend\n", link="old", **{caller: 'save("名前")\n'})
+        base = self.commit(item="before\n\nend\n", link="old", **{caller: 'save("名前")\n'})
         # Git emits two patches for a file replaced by a symlink.
         (self.repo / "link").unlink()
         (self.repo / "link").symlink_to("item")
         self.git("add", "link")
-        head = self.commit(item="</script><script>alert(1)</script>\nsame\nnew\n", other="extra")
+        head = self.commit(item="</script><script>alert(1)</script>\n\nnew\n", other="extra")
         (self.repo / "item").write_text("local edit")
         guide = self.repo / "guide.json"
         step = {"label": "Save", "path": "./item", "start": 1, "end": 3, "note": "Check the input."}
@@ -66,6 +67,7 @@ class ReviewWorkspaceTest(unittest.TestCase):
                         payload = json.loads(page.split('id="data">', 1)[1].split("</script>", 1)[0])
                         steps = payload["items"][0]["steps"]
                         self.assertEqual(payload["files"], ["item", "link", "other"])
+                        self.assertIn("\n \n-end\n+new", payload["patches"][0])
                         self.assertEqual(payload["patches"][1].count("diff --git "), 2)
                         self.assertIn("+extra", payload["patches"][2])
                         self.assertNotIn("port", payload)

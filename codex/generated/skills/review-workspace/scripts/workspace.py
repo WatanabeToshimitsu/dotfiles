@@ -19,7 +19,8 @@ def commit(ref):
     return git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}").decode().strip()
 
 
-DIFF = ("--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--no-renames",
+DIFF = ("-c", "diff.suppressBlankEmpty=false", "--literal-pathspecs", "diff",
+        "--no-ext-diff", "--no-textconv", "--no-renames",
         "--no-color", "--no-relative", "--ignore-submodules=none", "--submodule=short",
         "--inter-hunk-context=0")
 
