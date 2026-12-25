@@ -48,4 +48,4 @@ Codex の Herdr 連携には端末タイトル設定と `/hooks` の承認が必
 
 ## もっと詳しく知りたいときは
 
-このリポジトリでエージェントを起動して質問してください。エージェント向けの指示はルートの `CLAUDE.md`（Codex は `AGENTS.md`）に、運用の詳細は `docs/agent-operations.md` にあります。
+このリポジトリでエージェントを起動して質問してください。指示はルートの `CLAUDE.md`（Codex は `AGENTS.md`）に、運用の詳細は `docs/agent-operations.md` にあります。
