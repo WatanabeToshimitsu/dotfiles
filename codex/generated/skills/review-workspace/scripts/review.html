@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>レビュー</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#192a30;--muted:#576770;--line:#dae1e4;--accent:#096b60;--tint:#e1f3ed;--paper:#f5f7f8}
+body{margin:0;color:var(--ink);font:14px/1.6 -apple-system,BlinkMacSystemFont,"Hiragino Sans","Yu Gothic UI",sans-serif;background:var(--paper);overflow-wrap:anywhere}
+h1,h2,h3,p,figure,pre{margin:0}
+h1{font-size:clamp(21px,2vw,29px);letter-spacing:-.025em;line-height:1.4}
+h2{font-size:16px}
+button,a,summary{color:inherit;cursor:pointer;text-decoration:none}
+button,a.action{font:inherit;font-weight:600;background:white;border:1px solid #ccd6d9;border-radius:8px;padding:8px 14px;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+button:hover,a.action:hover,summary:hover{color:var(--accent);background:#eef7f4}
+button:focus-visible,a:focus-visible,summary:focus-visible,textarea:focus-visible{outline:3px solid #31a68f;outline-offset:2px}
+.primary,.primary:hover{background:var(--accent);border-color:var(--accent);color:white}
+.primary:hover{background:#05574e}
+header,.row,footer,.bar{display:flex;align-items:center;gap:12px}
+header{background:white;border-bottom:1px solid var(--line);min-height:62px;padding:10px 24px}
+#project{font-size:15px;font-weight:650}
+.push{margin-left:auto}
+.muted,small{color:var(--muted);font-size:12px}
+code,pre,.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px}
+.logo{background:#103e39;width:31px;height:31px;border-radius:9px;padding:5px;flex-shrink:0}
+.layout{display:grid;grid-template-columns:260px minmax(0,1fr);min-height:calc(100vh - 63px)}
+aside{background:#fff;border-right:1px solid var(--line);padding:24px 16px}
+aside>div{position:sticky;top:20px}
+.counter{font-size:12px;color:var(--muted);margin:0 8px 8px;display:flex;gap:6px}
+progress{display:block;width:calc(100% - 16px);margin:0 8px 22px;height:5px;appearance:none;border:0}
+progress::-webkit-progress-bar{background:#e6ecef;border-radius:9px}
+progress::-webkit-progress-value{background:var(--accent);border-radius:9px}
+nav button,#extras button{width:100%;display:block;border:1px solid transparent;text-align:left;padding:12px 11px;margin-bottom:4px}
+nav button[aria-current],#extras button[aria-current]{color:#08594f;background:var(--tint);border-color:#b5ded3}
+nav small{display:block;font-weight:500;margin:0 0 4px;letter-spacing:.03em}
+[data-state="hold"]{color:#925409}
+[data-state="fix"]{color:#b23928}
+nav [data-state="done"]{color:var(--accent)}
+details{margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
+summary{padding:9px;font-weight:600;font-size:13px}
+#fileList button{width:100%;border:0;justify-content:flex-start;text-align:left;font-size:12px;font-weight:500}
+aside p{padding:4px 9px}
+main{min-width:0;width:100%;max-width:1340px;margin:auto;margin-top:0;padding:24px clamp(20px,3vw,48px) 0}
+.kicker{display:flex;align-items:center;gap:9px;font-weight:650;font-size:12px;color:var(--accent);margin-bottom:7px}
+.tag{border-radius:5px;background:#e9eef2;padding:3px 7px;font-size:11px;line-height:1.4;color:#43545f;font-weight:600;white-space:nowrap}
+.mock{background:#e4efff;color:#275699}
+.run{background:var(--tint);color:var(--accent)}
+.unverified{background:#fff1d8;color:#834706}
+#summary{margin:7px 0 18px;color:#44555e;max-width:82em}
+#evidence{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(330px,100%),1fr));gap:16px}
+figure,.source{background:white;border:1px solid var(--line);border-radius:12px;overflow:hidden;box-shadow:0 2px 3px #132e4110;min-width:0}
+figure .row{padding:12px 15px;gap:8px}
+figure p{padding:11px 15px 14px;font-size:13px;line-height:1.65}
+.preview{display:block;position:relative;width:100%;padding:0;background:#edf1f4;border-radius:0;border:0;border-block:1px solid var(--line);cursor:zoom-in}
+.preview img{display:block;width:100%;height:clamp(145px,22vh,260px);object-fit:contain}
+.preview.crop{overflow:hidden;height:clamp(145px,22vh,260px)}
+.preview.crop img{position:absolute;height:auto}
+#try{font-size:13px;white-space:nowrap;color:var(--accent)}
+.preview span{position:absolute;right:8px;bottom:8px;border-radius:5px;border:1px solid #d8e0e4;padding:2px 7px;font-size:11px;background:#fffffff2}
+.bar{margin:20px 0 10px}
+.source{display:grid;grid-template-columns:minmax(180px,24%) minmax(0,1fr)}
+#trace{padding:7px;background:white;border-right:1px solid var(--line)}
+#trace button{display:flex;text-align:left;justify-content:flex-start;width:100%;padding:9px 8px;border:0;font-size:13px}
+#trace span{background:#edf1f2;border-radius:50%;width:22px;line-height:22px;flex-shrink:0;text-align:center;font-size:12px}
+#trace [aria-current]{background:var(--tint);color:var(--accent)}
+#trace [aria-current] span{background:var(--accent);color:white}
+#code{min-width:0;background:#192832;color:#e8f0f3}
+#note{background:white;color:var(--ink);font-size:13px;padding:12px 16px}
+#filename{display:block;background:#233540;padding:8px 16px;color:#bed9e4;overflow-wrap:anywhere}
+pre{padding:10px 0 14px;font-size:13px;line-height:1.65;overflow:auto;max-height:275px;tab-size:4;display:grid;grid-template-columns:minmax(100%,max-content)}
+pre .number{display:inline-block;width:5em;color:#a1bac5;text-align:right;margin-right:1.25em;user-select:none}
+pre .head{background:#103532;box-shadow:inset 3px 0 #53c599}
+pre .base{background:#442532;box-shadow:inset 3px 0 #f58d95}
+textarea{display:block;width:100%;resize:vertical;padding:10px 12px;font:inherit;background:white;color:inherit;border:1px solid #c8d2d8;border-radius:8px}
+#decision{margin-top:18px}
+#decision label{font-size:13px;display:block;margin-bottom:5px;font-weight:600}
+footer{padding:13px 0 16px;position:sticky;bottom:0;background:var(--paper);border-top:1px solid var(--line);margin-top:12px;flex-wrap:wrap;gap:8px;box-shadow:0 -6px 12px #19283208}
+footer [aria-pressed=true]{box-shadow:inset 0 0 0 2px currentColor;background:white}
+footer .primary[aria-pressed=true]{color:var(--accent)}
+dialog{color:inherit;width:min(680px,95vw);max-height:92vh;border:0;border-radius:14px;padding:22px;box-shadow:0 25px 70px #071c3444}
+dialog::backdrop{background:#102735a8}
+dialog textarea{margin:14px 0}
+#lightbox{width:fit-content;max-width:96vw}
+#large{display:block;max-width:100%;max-height:76vh;object-fit:contain;margin:12px auto 0}
+#diff{width:min(1080px,96vw);padding:16px}
+#diff .row{flex-wrap:wrap;gap:8px}
+#diff select{min-width:0;flex:1;padding:8px;border:1px solid var(--line);border-radius:8px;font:inherit;background:white;color:inherit}
+#diff button:disabled{opacity:.45;cursor:default}
+#patch{background:#192832;color:#e8f0f3;max-height:65vh;border-radius:9px;margin-top:14px;grid-auto-rows:max-content}
+#patch div{padding:0 16px 0 10px}
+#patch .meta{background:#233540;color:#bed9e4}
+#patch .number{width:10em}
+[hidden]{display:none!important}
+@media(max-width:970px){
+.layout{grid-template-columns:220px minmax(0,1fr)}
+main{padding:20px 16px 0}
+#evidence{grid-template-columns:1fr 1fr;gap:9px}
+figure .row{flex-wrap:wrap}
+header .mono{display:none}
+.source{grid-template-columns:1fr}
+#trace{display:flex;overflow-x:auto}
+#trace button{width:auto;white-space:nowrap}
+}
+@media(max-width:740px){
+#diff select{order:1;flex-basis:100%}
+#prevFile{margin-left:auto}
+#patch{font-size:12px;max-height:58vh}
+#patch .number{width:8em;margin-right:.7em}
+.layout{display:block}
+aside{padding:10px 14px;border:0;border-bottom:1px solid var(--line)}
+aside>div{position:static}
+nav{display:flex;gap:6px;overflow:auto}
+nav button{min-width:175px;padding:8px}
+details{margin:4px 0 0;padding:0}
+progress{margin-bottom:8px}
+header{padding:10px 14px;gap:7px;flex-wrap:wrap}
+header .action,header button,footer button{font-size:12px;padding:7px}
+#evidence{grid-template-columns:1fr}
+#project{flex:1 1 65%}
+footer{position:static}
+#next{margin:0}
+}
+</style>
+<header>
+  <svg class="logo" viewBox="0 0 24 24" fill="none" stroke="#80ebc7" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M5 4v11a4 4 0 0 0 4 4h9M5 10h6l6-6M15 15l4 4-4 4"/>
+  </svg>
+  <span id="project"></span><span id="revision" class="mono muted"></span>
+  <button id="showDiff" class="push">差分をすべて見る</button>
+  <button id="export">レビューをまとめる</button>
+</header>
+<div class="layout">
+  <aside><div>
+    <div class="counter"><strong>確認すること</strong><span class="push" id="count"></span></div>
+    <progress aria-label="確認済みの項目"></progress>
+    <nav aria-label="確認すること"></nav>
+    <details id="extras"><summary></summary></details>
+    <details><summary id="files"></summary><div id="fileList"></div></details>
+    <p class="muted" id="storage">このタブを閉じると、確認状況とメモは消えます。GitHub には投稿されません。</p>
+  </div></aside>
+  <main>
+    <div id="kind" class="kicker"></div>
+    <div class="row"><h1 tabindex="-1"></h1><a class="action push" id="try" href="" target="_blank" rel="noreferrer" hidden>画面を試す ↗</a></div>
+    <p id="summary"></p>
+    <section id="evidence" aria-label="検証結果"></section>
+    <div class="bar"><h2>関連するコード</h2></div>
+    <section class="source" aria-label="関連するコード">
+      <div id="trace"></div>
+      <div id="code"><p id="note"></p><code dir="ltr" id="filename"></code><pre tabindex="0"></pre></div>
+    </section>
+    <section id="decision">
+      <label for="memo">メモ・修正依頼</label>
+      <textarea id="memo" rows="2" placeholder="気になった点や、直してほしいこと"></textarea>
+    </section>
+    <footer>
+        <button data-state="hold">保留</button>
+        <button data-state="fix">修正が必要</button>
+        <button class="primary" data-state="done">✓ 確認済み</button>
+        <button id="next" class="push">次の項目 →</button>
+    </footer>
+  </main>
+</div>
+<dialog id="diff" aria-labelledby="diffTitle">
+  <div class="row">
+    <h2 id="diffTitle">変更内容</h2><span id="position" class="muted"></span>
+    <select id="path" aria-label="変更ファイル"></select>
+    <button id="prevFile" aria-label="前のファイル">←</button>
+    <button id="nextFile" aria-label="次のファイル">→</button>
+    <button onclick="this.closest('dialog').close()">閉じる</button>
+  </div>
+  <pre id="patch" tabindex="0" aria-label="変更前と変更後の差分"></pre>
+</dialog>
+<dialog id="lightbox" aria-labelledby="caption">
+  <div class="row"><h2 id="caption"></h2><button class="push" onclick="this.closest('dialog').close()">閉じる</button></div>
+  <img id="large" alt="">
+</dialog>
+<dialog id="report" aria-labelledby="reportTitle">
+  <div class="row"><h2 id="reportTitle">レビューのまとめ</h2><button class="push" onclick="this.closest('dialog').close()">閉じる</button></div>
+  <textarea aria-label="まとめ" rows="13" readonly></textarea>
+  <div class="row"><small role="status"></small><button class="primary push" id="copy">コピー</button></div>
+</dialog>
+<script type="application/json" id="data"><!--DATA--></script>
+<script>
+const $ = selector => document.querySelector(selector);
+const data = JSON.parse($('#data').textContent);
+const [base, head] = data.full.split('..').map(sha => sha.slice(0, 8));
+const choices = data.items.filter(item => item.question);
+const extras = data.items.filter(item => !item.question);
+const statuses = {open:'未確認', hold:'保留', fix:'修正が必要', done:'確認済み'};
+const kinds = {run:'実行結果', mock:'モックで確認', reference:'参考', unverified:'未検証'};
+const key = 'review:' + data.full + ':' + JSON.stringify(choices.map(i => [i.question,i.title]));
+let marks = [], current;
+const memoryOnly = () => $('#storage').textContent = '保存できません。再読み込み前にまとめをコピーしてください。';
+try { marks = JSON.parse(sessionStorage.getItem(key) || '[]'); } catch { memoryOnly(); }
+
+function add(parent, tag, value, cls) {
+  const el = document.createElement(tag);
+  if (value) el.textContent = value;
+  if (cls) el.className = cls;
+  parent.append(el);
+  return el;
+}
+function mark(i) {
+  return marks[i] ??= {state:'open', memo:choices[i].request || ''};
+}
+function save() {
+  try { sessionStorage.setItem(key, JSON.stringify(marks)); } catch { memoryOnly(); }
+}
+function update() {
+  const done = choices.filter((_, i) => mark(i).state === 'done').length;
+  $('#count').textContent = done + ' / ' + choices.length + ' 確認済み';
+  $('progress').max = choices.length;
+  $('progress').value = done;
+  document.querySelectorAll('nav small').forEach((label, i) => {
+    label.dataset.state = mark(i).state;
+    label.textContent = String(i+1).padStart(2,'0') + '　' + statuses[mark(i).state];
+  });
+  document.querySelectorAll('footer [data-state]').forEach(btn => {
+    btn.setAttribute('aria-pressed', btn.dataset.state === marks[current]?.state);
+  });
+}
+
+function viewStep(step, btn) {
+  $('#trace [aria-current]')?.removeAttribute('aria-current');
+  btn.setAttribute('aria-current','step');
+  $('#note').textContent = step.note;
+  $('#filename').textContent = (step.side === 'base' ? '変更前 ' + base : '変更後 ' + head)
+      + '   ' + step.path + '   L' + step.start + '–' + (step.start + step.lines.length - 1);
+  const pre = $('#code pre');
+  pre.replaceChildren();
+  step.lines.forEach((line,i) => {
+    const n = step.start + i;
+    const changed = step.changed.includes(n);
+    const row = add(pre, 'div', '', changed ? step.side : '');
+    add(row, 'span', (changed ? (step.side === 'head' ? '+ ' : '− ') : '') + n, 'number');
+    for (const [text, color] of line) {
+      if (color) add(row, 'span', text).style.color = color;
+      else row.append(text);
+    }
+  });
+  pre.scrollTo(0,0);
+}
+function showEvidence(e) {
+  const box = add($('#evidence'), 'figure');
+  const row = add(box, 'div', '', 'row');
+  add(row, 'span', kinds[e.kind], 'tag ' + e.kind);
+  add(row, 'strong', e.label);
+  if (e.image) {
+    const zoom = add(box, 'button', '', 'preview');
+    const image = add(zoom, 'img');
+    image.src = e.image;
+    image.alt = e.label;
+    if (e.focus) {
+      const [x,y,width] = e.focus;
+      zoom.classList.add('crop');
+      image.style.width = (10000/width) + '%';
+      image.style.left = x + '%';
+      image.style.top = y + '%';
+      image.style.transform = 'translate(-' + x + '%, -' + y + '%)';
+    }
+    add(zoom, 'span', e.focus ? '全体を見る ↗' : '拡大 ↗');
+    zoom.onclick = () => {
+      $('#caption').textContent = e.label;
+      $('#large').src = e.image;
+      $('#large').alt = e.result;
+      $('#lightbox').showModal();
+    };
+  }
+  add(box, 'p', e.result);
+}
+function select(item, btn, focus=true) {
+  current = choices.indexOf(item);
+  $('aside [aria-current]')?.removeAttribute('aria-current');
+  btn.setAttribute('aria-current','page');
+  $('#kind').textContent = current < 0 ? '補足' : String(current+1).padStart(2, '0') + '　' + item.title;
+  $('h1').textContent = item.question || item.title;
+  $('#summary').textContent = item.summary;
+  $('#try').hidden = !item.preview;
+  if (item.preview) $('#try').href = item.preview;
+  $('#evidence').replaceChildren();
+  item.evidence.forEach(showEvidence);
+  if (!item.evidence.length && item.question) add($('#evidence'), 'p', '未検証', 'tag unverified');
+  $('#trace').replaceChildren();
+  item.steps.forEach((step,i) => {
+    const tab = add($('#trace'), 'button');
+    add(tab, 'span', String(i+1));
+    tab.append(step.label);
+    tab.onclick = () => viewStep(step,tab);
+    if (i === 0) viewStep(step,tab);
+  });
+  $('#decision').hidden = current < 0;
+  $('footer').hidden = current < 0;
+  if (current >= 0) {
+    $('#memo').value = mark(current).memo;
+    $('#next').textContent = current === choices.length - 1 ? 'まとめを見る →' : '次の項目 →';
+  }
+  update();
+  if (focus) {
+    $('h1').focus({preventScroll:true});
+    if (matchMedia('(max-width:740px)').matches) $('main').scrollIntoView();
+    else window.scrollTo(0,0);
+  }
+}
+
+$('#export').onclick = () => {
+  const notes = choices.map((item,i) => {
+    const {state,memo} = mark(i);
+    const lines = ['[' + statuses[state] + '] ' + item.question];
+    if (state === 'fix' || state === 'hold') {
+      lines.push(item.summary);
+      for (const step of item.steps) {
+        lines.push('- ' + step.path + ':' + step.start + ' (' + (step.side === 'base' ? base : head) + ')');
+      }
+    }
+    if (memo && (state === 'fix' || memo !== item.request)) lines.push(memo);
+    return lines.join('\n');
+  });
+  $('#report textarea').value = [data.title + '  ' + data.full, ...notes].join('\n\n');
+  $('#report small').textContent = 'GitHub には投稿されません。';
+  $('#report').showModal();
+};
+$('#copy').onclick = async () => {
+  const area = $('#report textarea');
+  try {
+    await navigator.clipboard.writeText(area.value);
+    $('#report small').textContent = 'コピーしました。';
+  } catch {
+    area.select();
+    $('#report small').textContent = '選択範囲を手動でコピーしてください。';
+  }
+};
+$('#memo').oninput = event => { mark(current).memo = event.target.value; save(); };
+document.querySelectorAll('footer [data-state]').forEach(btn => {
+  btn.onclick = () => {
+    const choice = mark(current);
+    choice.state = choice.state === btn.dataset.state ? 'open' : btn.dataset.state;
+    save();
+    update();
+  };
+});
+$('#next').onclick = () => (document.querySelectorAll('nav button')[current+1] || $('#export')).click();
+document.title = $('#project').textContent = data.title;
+$('#revision').textContent = base + ' → ' + head;
+function showPatch(index) {
+  const patch = $('#patch');
+  patch.replaceChildren();
+  $('#path').selectedIndex = index;
+  $('#position').textContent = (index+1) + ' / ' + data.files.length;
+  $('#prevFile').disabled = index === 0;
+  $('#nextFile').disabled = index === data.files.length-1;
+  let oldLine, newLine;
+  for (const line of data.patches[index].split('\n')) {
+    const hunk = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+    if (hunk) {
+      oldLine = Number(hunk[1]);
+      newLine = Number(hunk[2]);
+    } else if (line.startsWith('diff --git ')) {
+      oldLine = undefined;
+    }
+    if (oldLine === undefined || !/^[+ -]/.test(line)) {
+      if (line) add(patch, 'div', line, 'meta');
+      continue;
+    }
+    const added = line[0] === '+', removed = line[0] === '-';
+    const row = add(patch, 'div', '', added ? 'head' : removed ? 'base' : '');
+    const before = added ? '' : String(oldLine++);
+    const after = removed ? '' : String(newLine++);
+    add(row, 'span', before.padStart(6) + '  ' + after.padStart(6), 'number');
+    row.append(line);
+  }
+  if (!$('#diff').open) $('#diff').showModal();
+  patch.scrollTo(0,0);
+}
+$('#showDiff').onclick = () => showPatch(0);
+$('#path').onchange = event => showPatch(event.target.selectedIndex);
+$('#prevFile').onclick = () => showPatch($('#path').selectedIndex-1);
+$('#nextFile').onclick = () => showPatch($('#path').selectedIndex+1);
+$('#files').textContent = '変更ファイル　' + data.files.length;
+data.files.forEach((file,i) => {
+  add($('#path'),'option',file);
+  add($('#fileList'),'button',file).onclick = () => showPatch(i);
+});
+choices.forEach(item => {
+  const btn = add($('nav'),'button');
+  add(btn,'small');
+  btn.append(item.title);
+  btn.onclick = () => select(item,btn);
+});
+$('#extras').hidden = extras.length === 0;
+$('#extras summary').textContent = '補足資料　' + extras.length;
+extras.forEach(item => {
+  const btn = add($('#extras'),'button',item.title);
+  btn.onclick = () => select(item,btn);
+});
+select(choices[0],$('nav button'),false);
+</script>
+</html>
