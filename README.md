@@ -18,10 +18,10 @@ Herdr 連携は Codex の `/hooks` で3件を確認・承認します。[Gemini 
 
 ## 全体像
 
-- 設定ファイルはシンボリックリンクでホームに置かれる。リポジトリ側を編集すれば、そのまま反映される（`~/.claude/` も同じ）
+- `~/.claude/` などの設定ファイルはリポジトリへのシンボリックリンク
 - エージェント設定の正本は `claude/` にある
   - `claude/CLAUDE.md`: 毎回読み込まれる共通ルール
-  - `claude/skills/`: 作業手順
+  - `claude/skills/`: 作業手順（PRのレビュー画面は `review-workspace`）
   - `claude/hooks/`: 危険な操作を止めるチェック
 - Codex 向けの設定は `claude/` から生成する。`codex/generated/` は直接編集しない
 - 外部からは ponytail（変更を最小限に抑えるプラグイン）を入れ、pstack からは考え方を 10 項目だけ取り込んでいる
