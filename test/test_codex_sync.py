@@ -364,7 +364,8 @@ class SyncTest(RepositoryCase):
     def herdr_fixture(self):
         for name in ('codex/herdr-hooks.json', 'claude/hooks/herdr-session-status.py',
                      'scripts/codex-sync/generate.py', 'scripts/codex-sync/install.py',
-                     'scripts/codex-sync/python-runtime.sh', 'install.sh', 'symlink-manifest.sh'):
+                     'scripts/codex-sync/local_skills.py', 'scripts/codex-sync/python-runtime.sh',
+                     'install.sh', 'symlink-manifest.sh'):
             self.put(name, (ROOT / name).read_text())
         shutil.copytree(ROOT / 'codex/rules', self.root / 'codex/rules')
         self.merged()
@@ -642,7 +643,7 @@ class SyncTest(RepositoryCase):
     def test_install_shell_entrypoint_and_uninstaller_use_owned_state(self):
         self.merged()
         (self.root / 'scripts/codex-sync').mkdir(parents=True)
-        for name in ('generate.py', 'install.py', 'python-runtime.sh'):
+        for name in ('generate.py', 'install.py', 'local_skills.py', 'python-runtime.sh'):
             shutil.copyfile(SCRIPTS / name, self.root / 'scripts/codex-sync' / name)
         for name in ('install.sh', 'uninstall.sh', 'symlink-manifest.sh'):
             shutil.copyfile(ROOT / name, self.root / name)
@@ -673,6 +674,113 @@ class SyncTest(RepositoryCase):
         self.assertFalse((self.home / '.agents/skills/demo').is_symlink())
         self.assertFalse((self.home / '.codex/dotfiles-sync/current').is_symlink())
         self.assertFalse((self.home / '.codex/dotfiles-sync/state.json').exists())
+
+
+class LocalSkillsTest(RepositoryCase):
+    def setUp(self):
+        super().setUp()
+        self.merged()
+        self.links = self.home / '.agents/skills'
+
+    def skill(self, root, name):
+        path = self.home / root / 'skills' / name / 'SKILL.md'
+        path.parent.mkdir(parents=True)
+        path.write_text(f'---\nname: {name}\ndescription: Private task\n---\nPrivate procedure\n')
+        return path
+
+    def sync(self):
+        install.apply(install.plan(self.root, self.home))
+
+    def test_alias_lifecycle_uses_private_sources_and_never_executes_shell(self):
+        alias = self.home / '.zshrc.local'
+        alias.write_text(f'touch {self.home}/ran\n# --plugin-dir ~/unused\n'
+                         "alias claude='claude --plugin-dir ~/extra --plugin-dir=\"$HOME/more tools\"'\n")
+        source = self.skill('extra', 'compose')
+        self.skill('more tools', 'verify')
+        self.skill('unused', 'ignored')
+        self.sync()
+        entry = self.links / 'compose/SKILL.md'
+        self.assertIn(str(source.resolve()), entry.read_text())
+        self.assertIn(str(self.home.resolve() / 'extra/agents'), entry.read_text())
+        self.assertTrue((self.links / 'verify/SKILL.md').is_file())
+        self.assertFalse((self.links / 'ignored').exists())
+        self.assertFalse((self.home / 'ran').exists())
+        self.assertNotIn(b'Private', b''.join(generate.build(self.root).values()))
+        self.assertEqual(install.plan(self.root, self.home)['changes'], [])
+        source.write_text(source.read_text().replace('Private task', '>-\n  Changed\n  task'))
+        self.skill('extra', 'publish')
+        self.sync()
+        self.assertIn('Changed task', entry.read_text())
+        self.assertTrue((self.links / 'publish').is_symlink())
+        source.unlink()
+        self.sync()
+        self.assertFalse(entry.parent.is_symlink())
+        alias.unlink()
+        self.sync()
+        self.assertFalse((self.links / 'publish').is_symlink())
+        self.assertFalse((self.links / 'verify').is_symlink())
+
+    def test_user_skills_plugin_scope_native_settings_and_uninstall(self):
+        self.skill('.claude', 'personal')
+        self.skill('.claude', 'hidden')
+        self.skill('.claude', 'restricted')
+        self.skill('.claude', 'custom')
+        own = self.skill('.codex', 'custom')
+        config = self.home / '.codex/config.toml'
+        config.write_text('[[skills.config]]\nname = "hidden"\nenabled = false\n'
+                          '[plugins."native@market"]\nenabled = false\n')
+        registry = {}
+        for name in ('active', 'inactive', 'project', 'native'):
+            self.skill(name, name)
+            registry[name + '@market'] = [{'scope': 'project' if name == 'project' else 'user',
+                                           'installPath': str(self.home / name)}]
+        (self.home / '.claude/settings.json').write_text(json.dumps({
+            'enabledPlugins': {key: key != 'inactive@market' for key in registry},
+            'skillOverrides': {'restricted': 'user-invocable-only'}}))
+        plugins = self.home / '.claude/plugins'
+        plugins.mkdir()
+        (plugins / 'installed_plugins.json').write_text(json.dumps({'version': 2, 'plugins': registry}))
+        self.sync()
+        self.assertEqual({p.name for p in self.links.iterdir()}, {'demo', 'personal', 'active'})
+        path = (self.links / 'active/SKILL.md').resolve()
+        with config.open('a') as stream:
+            stream.write('[[skills.config]]\npath = ' + json.dumps(str(path)) + '\nenabled = false\n')
+        self.sync()
+        self.assertFalse((self.links / 'active').is_symlink())
+        self.assertEqual(install.plan(self.root, self.home)['changes'], [])
+        install.uninstall(self.home)
+        self.assertFalse((self.links / 'personal').is_symlink())
+        self.assertTrue(own.is_file())
+        self.assertTrue((self.home / 'active/skills/active/SKILL.md').is_file())
+
+    def test_explicit_only_and_ambiguous_sources_do_not_become_global(self):
+        (self.home / '.zshrc.local').write_text("alias claude='claude --plugin-dir ~/one --plugin-dir ~/two'\n")
+        self.skill('one', 'shared')
+        self.skill('two', 'shared')
+        manual = self.skill('one', 'manual')
+        manual.write_text(manual.read_text().replace('name:', 'disable-model-invocation: true\nname:'))
+        self.skill('one', 'taken')
+        self.skill('.agents', 'nested/taken').write_text('---\nname: taken\ndescription: Existing\n---\n')
+        self.skill('.codex', 'demo/other').write_text('---\nname: other\ndescription: Existing\n---\n')
+        self.sync()
+        self.assertEqual({p.name for p in self.links.iterdir()}, {'demo', 'nested'})
+
+    def test_inline_plugin_replaces_only_its_marketplace_copy(self):
+        (self.home / '.zshrc.local').write_text("alias claude='claude --plugin-dir ~/boxes'\n")
+        local = self.skill('boxes/preview', 'compose')
+        manifest = self.home / 'boxes/preview/.claude-plugin/plugin.json'
+        manifest.parent.mkdir()
+        manifest.write_text('{"name":"tools"}')
+        installed = self.skill('stable', 'compose')
+        registry = self.home / '.claude/plugins/installed_plugins.json'
+        registry.parent.mkdir(parents=True)
+        registry.write_text(json.dumps({'version': 2, 'plugins': {'tools@market': [
+            {'scope': 'user', 'installPath': str(self.home.resolve() / 'stable')}]}}))
+        for market, inline, expected in [(True, True, local), (False, True, local), (True, False, installed)]:
+            (self.home / '.claude/settings.json').write_text(json.dumps({
+                'enabledPlugins': {'tools@market': market, 'tools@inline': inline}}))
+            self.sync()
+            self.assertIn(str(expected.resolve()), (self.links / 'compose/SKILL.md').read_text())
 
 
 class RegressionTest(RepositoryCase):
@@ -709,7 +817,7 @@ class RegressionTest(RepositoryCase):
         self.assertEqual(agents.read_text(), 'Later local instructions\n')
 
     def test_update_fetches_merged_snapshot_preserves_dirty_source_and_git_hooks(self):
-        for name in ('generate.py', 'install.py', 'python-runtime.sh'):
+        for name in ('generate.py', 'install.py', 'local_skills.py', 'python-runtime.sh'):
             path = self.root / 'scripts/codex-sync' / name
             path.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(SCRIPTS / name, path)
@@ -813,7 +921,8 @@ class RegressionTest(RepositoryCase):
         agents.write_text('Original local text\n')
         def concurrent_edit(*args):
             agents.write_text('New local text\n')
-        with patch.object(install, 'check_duplicate_names', side_effect=concurrent_edit):
+            return set()
+        with patch.object(install, 'native_names', side_effect=concurrent_edit):
             prepared = install.plan(self.root, self.home)
         with self.assertRaisesRegex(ValueError, 'concurrent'):
             install.apply(prepared)
@@ -868,7 +977,7 @@ class RegressionTest(RepositoryCase):
     def test_symlinks_entrypoint_propagates_sync_failure(self):
         self.merged()
         (self.root / 'scripts/codex-sync').mkdir(parents=True)
-        for name in ('generate.py', 'install.py', 'python-runtime.sh'):
+        for name in ('generate.py', 'install.py', 'local_skills.py', 'python-runtime.sh'):
             shutil.copyfile(SCRIPTS / name, self.root / 'scripts/codex-sync' / name)
         for name in ('install.sh', 'symlink-manifest.sh'):
             shutil.copyfile(ROOT / name, self.root / name)
