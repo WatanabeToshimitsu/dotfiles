@@ -190,13 +190,27 @@ existing hooks and records only its own additions for uninstall. Resolve a
 symlink, invalid JSON or conflicting Herdr command before retrying. Backups
 may include private hook commands. Keep them local.
 
-An explicit `[features] hooks = false` skips Codex hook setup. On each
-machine, inspect both scripts and review SessionStart,
-UserPromptSubmit and Stop in Codex `/hooks`. Trust them there and start a new
-session in Herdr. Also review Herdr's own SessionStart command if it is new.
-The installer never grants trust. The first two events
-clear stale status. Stop reads the final status lines and names a single-pane
-workspace, preserving custom names. Herdr's own integration tracks agent state.
+The shared daemon can register several sessions on the same pane. In
+`~/.codex/config.toml`, append `"thread-id"` to the terminal title under the
+existing `[tui]` section. With the default items, use this line:
+
+```toml
+terminal_title = ["activity", "project-name", "thread-id"]
+```
+
+An explicit `[features] hooks = false` skips Codex hook setup. Inspect both
+linked scripts. In `/hooks`, review and trust the three status commands ending
+in `--codex` (SessionStart, UserPromptSubmit and Stop) and the asynchronous
+`agent-handoff.py` command under UserPromptSubmit. Review changed commands
+after upgrading and Herdr's own SessionStart command if it is new.
+The installer never grants trust or edits the title. Restart the Codex CLI
+in each pane. Check that `herdr pane list` shows the thread ID at the end
+of each Codex terminal title. Codex 0.179 shows 29 characters and `...`.
+If zero or multiple Codex panes match, the hook skips the update.
+
+SessionStart and UserPromptSubmit clear stale status. Stop reads the final
+status lines and names a single-pane workspace, preserving custom names.
+Herdr's own integration tracks agent state.
 
 ## Permission parity with Claude Code
 

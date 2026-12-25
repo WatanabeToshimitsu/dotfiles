@@ -70,6 +70,7 @@ MANIFEST_CLAUDE_FILES=(
   skills/delivery-workflow/references/goals.md
   skills/delivery-workflow/references/improvement-loop.md
   skills/difit-guided-review/SKILL.md
+  skills/difit-guided-review/scripts/changes.py
   skills/evidence-video/SKILL.md
   skills/evidence-video/references/recording.md
   skills/evidence-video/scripts/trim_idle.py

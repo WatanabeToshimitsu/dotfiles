@@ -371,16 +371,43 @@ class HerdrSessionStatusTest(unittest.TestCase):
         self.env["HOME"] = str(home)
         (home / ".claude").mkdir()
         (home / ".claude/hooks").symlink_to(SCRIPT.parent)
+        session = "018fabcd-1234-7000-8000-0123456789ab"
+        self.env["FAKE_PANES"] = json.dumps([
+            {"agent": "codex", "pane_id": "w1:p1", "workspace_id": "w1",
+             "agent_session": {"value": session}, "terminal_title": "dotfiles | 018fabcd-9999-7000-8000-01234..."},
+            {"agent": "codex", "pane_id": "w2:p1", "workspace_id": "w2",
+             "terminal_title": "⠋ dotfiles | 018fabcd-1234-7000-8000-01234..."},
+        ])
         for event in ("SessionStart", "UserPromptSubmit", "Stop"):
             with self.subTest(event=event):
                 group, = hooks[event]
                 if event == "SessionStart":
                     self.assertTrue(matcher_selects(group.get("matcher"), "startup"))
                 handler, = [h for h in group["hooks"] if "herdr-session-status.py" in h["command"]]
-                calls = self.run_hook(hook_event_name=event, command=["sh", "-c", handler["command"]])
-                status = self.status(calls, ("workspace", "w1"))
+                calls = self.run_hook(hook_event_name=event, session_id=session,
+                                      command=["sh", "-c", handler["command"]])
+                status = self.status(calls, ("workspace", "w2"))
+                self.assertFalse(any("w1" in call or "w1:p1" in call for call in calls))
                 self.assertEqual(status["task"], "PR の差分を見て、マージし" if event == "Stop" else "")
                 self.log.unlink()
+
+    def test_codex_needs_one_matching_codex_title_even_with_a_registered_session(self):
+        session = "018fabcd-1234-7000-8000-0123456789ab"
+        command = [sys.executable, str(SCRIPT), "--codex"]
+        pane = {"agent": "codex", "pane_id": "w1:p1", "workspace_id": "w1",
+                "agent_session": {"value": session}, "terminal_title": "dotfiles | " + session}
+        for panes in ([dict(pane, terminal_title="dotfiles")], [dict(pane, agent="claude")],
+                      [pane, dict(pane, pane_id="w2:p1", workspace_id="w2")]):
+            self.env["FAKE_PANES"] = json.dumps(panes)
+            calls = self.run_hook(command=command, session_id=session)
+            self.assertFalse(any(c[1] in ("report-metadata", "rename") for c in calls))
+            self.log.unlink()
+
+        # A daemon started outside Herdr has no inherited pane.
+        del self.env["HERDR_ENV"], self.env["HERDR_PANE_ID"]
+        self.env["FAKE_PANES"] = json.dumps([pane])
+        calls = self.run_hook(command=command, session_id=session)
+        self.assertTrue(self.status(calls, ("workspace", "w1"))["task"])
 
     def test_reports_the_same_status_to_the_workspace(self) -> None:
         calls = self.run_hook()

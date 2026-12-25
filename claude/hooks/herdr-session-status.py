@@ -49,9 +49,17 @@ def report(kind, target, tokens):
     herdr(kind, "report-metadata", target, "--source", SOURCE, *args)
 
 
-def target_pane(inherited, session):
-    # A shared agent process can inherit the wrong terminal's environment.
+def target_pane(inherited, session, codex):
     panes = herdr("pane", "list")["panes"]
+    if codex:
+        # The shared daemon can register the right session on the wrong pane.
+        if not session or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", session):
+            return None
+        # Codex 0.179 truncates thread-id to 32 characters including the dots.
+        titles = (session, session[:29] + "...")
+        matches = [p for p in panes if p.get("agent") == "codex"
+                   and (p.get("terminal_title") or "").rsplit(" ", 1)[-1] in titles]
+        return matches[0] if len(matches) == 1 else None
     if session:
         matches = [p for p in panes if (p.get("agent_session") or {}).get("value") == session]
         if matches:
@@ -195,18 +203,19 @@ def publish(pane, cwd, tokens, state):
 
 def main():
     data = json.load(sys.stdin)
+    codex = sys.argv[1:] == ["--codex"]
     inherited = os.environ.get("HERDR_PANE_ID")
-    if os.environ.get("HERDR_ENV") != "1" or not inherited or data.get("agent_id"):
+    if data.get("agent_id") or (not codex and (os.environ.get("HERDR_ENV") != "1" or not inherited)):
         return
     event = data.get("hook_event_name")
     if event not in ("SessionStart", "UserPromptSubmit", "BeforeAgent", "Stop", "AfterAgent"):
         return
     session = data.get("session_id")
-    pane = target_pane(inherited, session)
+    pane = target_pane(inherited, session, codex)
     if not pane and event == "SessionStart":
-        # Herdr's native SessionStart hook can register the new ID concurrently.
+        # The terminal title or native session registration may still be pending.
         time.sleep(0.25)
-        pane = target_pane(inherited, session)
+        pane = target_pane(inherited, session, codex)
     if not pane:
         return
     tokens = EMPTY.copy()

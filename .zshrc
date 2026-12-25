@@ -111,7 +111,6 @@ HISTFILE=$HOME/.zsh-history
 HISTSIZE=30000
 SAVEHIST=30000
 
-export PATH=$PATH:/usr/local/go/bin
 export PATH=$PATH:$HOME/go/bin
 
 export PATH="$PATH:/usr/local/bin/istio-1.7.4/bin"
