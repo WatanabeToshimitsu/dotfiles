@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shutil
 import subprocess
 import time
 
@@ -51,15 +52,23 @@ def display_path(path):
     return path if path.isprintable() else repr(path)
 
 
-def highlight(source, path, start, lines):
+def highlight(source, path, numbers, lines):
     plain = [[(line, "")] for line in lines]
-    if "\x1b" in source:
+    if not source or "\x1b" in source or "\0" in source:
         return plain
-    # Feed bat the entire blob for multiline syntax, but only return the excerpt.
+    # Parse with the original multiline context, exporting only the requested lines.
+    ranges = []
+    first = last = numbers[0]
+    for n in numbers[1:]:
+        if n != last + 1:
+            ranges.extend(["--line-range", f"{first}:{last}"])
+            first = n
+        last = n
+    ranges.extend(["--line-range", f"{first}:{last}"])
     try:
         output = subprocess.check_output(
             ["bat", "--no-config", "-pp", "--color=always", "--theme=Catppuccin Mocha", "--tabs=0",
-             f"--file-name={path}", "--line-range", f"{start}:{start + len(lines) - 1}"],
+             f"--file-name={path}", *ranges],
             input=source.encode(), stderr=subprocess.DEVNULL, timeout=3,
             env=dict(os.environ, COLORTERM="truecolor")).decode()
     except (OSError, subprocess.SubprocessError, UnicodeError):
@@ -78,6 +87,47 @@ def highlight(source, path, start, lines):
     return result
 
 
+def patch_rows(path, patch, base, head):
+    # Headers stay verbatim. Code rows hold old/new numbers and the exact Git text.
+    rows = []
+    deletions, current = [], []
+    old = new = None
+    for line in patch.removesuffix("\n").split("\n"):
+        hunk = re.match(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@", line)
+        if hunk:
+            old, new = map(int, hunk.groups())
+        elif line.startswith("diff --git "):
+            old = new = None
+        elif old is not None and line.startswith(("+", "-", " ")):
+            added, removed = line.startswith("+"), line.startswith("-")
+            row = [None if added else old, None if removed else new, line[1:]]
+            rows.append(row)
+            (deletions if removed else current).append(row)
+            if not added:
+                old += 1
+            if not removed:
+                new += 1
+            continue
+        rows.append(line)
+
+    # Use the base for deletions and the head for additions and unchanged context.
+    for side, sha, selected in ((0, base, deletions), (1, head, current)):
+        if not selected:
+            continue
+        blob = f"{sha}:{path}"
+        source = None
+        if shutil.which("bat"):
+            try:
+                if int(git("cat-file", "-s", blob)) <= 2_000_000:
+                    source = git("cat-file", "blob", blob).decode()
+            except (subprocess.CalledProcessError, UnicodeError):
+                pass  # A submodule or non-UTF-8 change still has a readable Git patch.
+        tokens = highlight(source, path, [r[side] for r in selected], [r[2] for r in selected])
+        for row, parts in zip(selected, tokens):
+            row[2] = parts
+    return rows
+
+
 def excerpt(step, base, head, files):
     path = str(Path(text(step, "path")))
     if ".." in path.split("/") or path.startswith(("/", ":")):
@@ -94,7 +144,8 @@ def excerpt(step, base, head, files):
             not 1 <= start <= end <= len(lines) or end - start >= 80):
         raise ValueError(f"invalid excerpt for {path}")
     changed = []
-    if path in files:
+    file_index = files.index(path) if path in files else None
+    if file_index is not None:
         diff = git(*DIFF, "-U0", base, head, "--", path)
         for match in re.finditer(rb"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", diff, re.M):
             pos = 1 if side == "base" else 3
@@ -102,8 +153,8 @@ def excerpt(step, base, head, files):
             count = int(match[pos+1] or b"1")
             changed.extend(range(max(start, first), min(end+1, first+count)))
     return dict(label=text(step, "label"), note=text(step, "note"), path=display_path(path),
-                side=side, start=start, lines=highlight(source, path, start, lines[start-1:end]),
-                changed=changed)
+                side=side, start=start, lines=highlight(source, path, range(start, end + 1), lines[start-1:end]),
+                changed=changed, fileIndex=file_index)
 
 
 def evidence(entry, folder):
@@ -155,7 +206,8 @@ def render(full, path):
     if not files or not any(i["question"] for i in items):
         raise ValueError("expected a nonempty diff and a decision")
     payload = json.dumps(dict(title=text(guide, "title"), full=full, files=[display_path(p) for p in files],
-                              patches=patches, items=items)).replace("<", r"\u003c")
+                              patches=[patch_rows(p, diff, base, head) for p, diff in zip(files, patches)],
+                              items=items)).replace("<", r"\u003c")
     template = Path(__file__).with_name("review.html").read_text(encoding="utf-8")
     return template.replace("<!--DATA-->", payload).encode()
 

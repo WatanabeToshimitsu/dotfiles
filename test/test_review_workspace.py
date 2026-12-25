@@ -1,10 +1,12 @@
 import json
 from http.client import HTTPConnection
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from urllib.parse import urlsplit
 
 SCRIPT = Path(__file__).resolve().parents[1] / "claude/skills/review-workspace/scripts/workspace.py"
@@ -29,6 +31,32 @@ class ReviewWorkspaceTest(unittest.TestCase):
         self.git("add", "--", *updates)
         self.git("commit", "-qm", "fixture")
         return self.git("rev-parse", "HEAD")
+
+    def test_diff_uses_matching_source_lines_only(self):
+        hidden = "/* outside patch */\n" + "\n" * 7
+        base = self.commit(**{"code.js": hidden + 'const name = "old"\nrun(name)\n'})
+        head = self.commit(**{"code.js": hidden + 'const name = "new"\nrun(name)\n'})
+        diff = self.git("diff", base, head, "--", "code.js")
+        patch_rows = runpy.run_path(str(SCRIPT))["patch_rows"]
+        run = subprocess.check_output
+
+        def render(cmd, **kwargs):
+            if cmd[0] != "bat":
+                return run(cmd, cwd=self.repo, **kwargs)
+            # Simulate ANSI output in CI, including a renderer that alters the source.
+            lines = kwargs["input"].splitlines()
+            start, end = map(int, cmd[cmd.index("--line-range") + 1].split(":"))
+            return b"".join(b"\033[38;2;1;2;3m" + line + suffix + b"\033[0m\n"
+                            for line in lines[start-1:end])
+
+        for suffix in (b"", b"!"):
+            with patch("shutil.which", return_value="bat"), patch("subprocess.check_output", render):
+                rows = patch_rows("code.js", diff, base, head)
+            self.assertNotIn("outside patch", str(rows))
+            color = "" if suffix else "rgb(1,2,3)"
+            self.assertEqual(rows[-3:], [[9, None, [('const name = "old"', color)]],
+                                         [None, 9, [('const name = "new"', color)]],
+                                         [10, 10, [("run(name)", color)]]])
 
     def test_workspace_uses_committed_lines_and_serves_only_the_guide(self):
         self.git("config", "diff.interHunkContext", "3")
@@ -67,13 +95,23 @@ class ReviewWorkspaceTest(unittest.TestCase):
                         payload = json.loads(page.split('id="data">', 1)[1].split("</script>", 1)[0])
                         steps = payload["items"][0]["steps"]
                         self.assertEqual(payload["files"], ["item", "link", "other"])
-                        self.assertIn("\n \n-end\n+new", payload["patches"][0])
-                        self.assertEqual(payload["patches"][1].count("diff --git "), 2)
-                        self.assertIn("+extra", payload["patches"][2])
+                        for name, rows in zip(payload["files"], payload["patches"]):
+                            lines = []
+                            for row in rows:
+                                if isinstance(row, str):
+                                    lines.append(row)
+                                else:
+                                    old, new, tokens = row
+                                    prefix = "+" if old is None else "-" if new is None else " "
+                                    lines.append(prefix + "".join(t for t, _ in tokens))
+                            expected = self.git("-c", "diff.suppressBlankEmpty=false", "diff",
+                                                "--no-renames", "-U3", base, head, "--", name)
+                            self.assertEqual("\n".join(lines), expected)
                         self.assertNotIn("port", payload)
                         self.assertEqual(["".join(t for t, _ in s["lines"][0]) for s in steps],
                                          ["</script><script>alert(1)</script>", 'save("名前")', "before"])
                         self.assertEqual([s["changed"] for s in steps], [[1, 3], [], [1, 3]])
+                        self.assertEqual([s["fileIndex"] for s in steps], [0, None, 0])
                         self.assertEqual(steps[1]["path"], repr(caller))
             finally:
                 server.terminate()
