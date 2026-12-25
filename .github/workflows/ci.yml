@@ -66,6 +66,8 @@ jobs:
         run: python3 -B -m unittest discover -s test -p 'test_codex_sync.py'
       - name: Test frontier worker selection
         run: python3 -B test/test_frontier_route.py
+      - name: Test standalone review workspace
+        run: python3 -B test/test_review_workspace.py
       - name: Test launch gate
         run: python3 -B -m unittest discover -s test -p 'test_launchgate.py'
       - name: Test instruction eval runner

@@ -39,6 +39,9 @@
     "skills/review-ml-results/references/resume.md": "sha256:544e044a3c36619decf5e84dfa544a2e5b8f925284b38c3b5f71993db053d44f",
     "skills/review-ml-results/scripts/resume.py": "sha256:8dfe6fa80a8f26cae185156e4e4d3618d20a867cad6dd2f4691b183b34bc78dd",
     "skills/review-ping/SKILL.md": "sha256:04592ae3340c55d9879641c4e8b2b2bd7e31c11579c4536f8b80f0b5f8b8ff07",
+    "skills/review-workspace/SKILL.md": "sha256:c13508d1febb62f9c428b2a1aef1bef364d477d7e6ac7af0a007c704a0ad0f0a",
+    "skills/review-workspace/scripts/review.html": "sha256:f8e0b0f6ba4cbd6de01f54c44082eef61f04c46206f2f52bab13327a998277ba",
+    "skills/review-workspace/scripts/workspace.py": "sha256:32a0d3a3df49e9641936dcc15fc77e2aa94e2b4875181fb5c543c5aa6f375571",
     "skills/ticket/SKILL.md": "sha256:c950f9258bd6d8a139b4854dbc1746897996a66ba96bac5cd1ceb7810ecba1bc",
     "skills/ticket/reference.example.md": "sha256:d6293002144cb4fef028510d4efba12ffd8c98a938ffef2c13f01c20f9767d74"
   },
@@ -80,6 +83,9 @@
     "claude/skills/review-ml-results/references/resume.md": "sha256:544e044a3c36619decf5e84dfa544a2e5b8f925284b38c3b5f71993db053d44f",
     "claude/skills/review-ml-results/scripts/resume.py": "sha256:8dfe6fa80a8f26cae185156e4e4d3618d20a867cad6dd2f4691b183b34bc78dd",
     "claude/skills/review-ping/SKILL.md": "sha256:1bdcedbd8496b6f2d69c5564ae87562175799badb60cdc5d01af6c21616b6a73",
+    "claude/skills/review-workspace/SKILL.md": "sha256:c13508d1febb62f9c428b2a1aef1bef364d477d7e6ac7af0a007c704a0ad0f0a",
+    "claude/skills/review-workspace/scripts/review.html": "sha256:f8e0b0f6ba4cbd6de01f54c44082eef61f04c46206f2f52bab13327a998277ba",
+    "claude/skills/review-workspace/scripts/workspace.py": "sha256:32a0d3a3df49e9641936dcc15fc77e2aa94e2b4875181fb5c543c5aa6f375571",
     "claude/skills/ticket/SKILL.md": "sha256:e850d0133712e4d1437ed0a3f048ddb48409b12caad8ca24e9e2f26f4b982dde",
     "claude/skills/ticket/reference.example.md": "sha256:d6293002144cb4fef028510d4efba12ffd8c98a938ffef2c13f01c20f9767d74",
     "codex/adaptations.md": "sha256:579fb1074321f71badd9c3c9fc36e817916fc3b7abe41d6a87cc5672c483b83f",
@@ -101,6 +107,7 @@
     "repository-audit",
     "review-ml-results",
     "review-ping",
+    "review-workspace",
     "ticket"
   ],
   "version": 1

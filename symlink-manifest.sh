@@ -85,6 +85,9 @@ MANIFEST_CLAUDE_FILES=(
   skills/review-ml-results/references/resume.md
   skills/review-ml-results/scripts/resume.py
   skills/review-ping/SKILL.md
+  skills/review-workspace/SKILL.md
+  skills/review-workspace/scripts/review.html
+  skills/review-workspace/scripts/workspace.py
   skills/ticket/SKILL.md
   skills/ticket/reference.example.md
   rules/golang/go.md

@@ -25,6 +25,7 @@ skills/*
 !skills/repository-audit/
 !skills/review-ml-results/
 !skills/review-ping/
+!skills/review-workspace/
 !skills/ticket/
 # Concrete IDs, board URLs, and option labels stay local: this repo is public
 skills/ticket/reference.md
