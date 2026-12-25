@@ -3,7 +3,7 @@
 [The shared hook](../claude/hooks/herdr-session-status.py) runs in a Herdr pane.
 Claude Code and Codex CLI already get the two-line reply format from the
 shared instructions. See [Codex hook setup](../codex/README.md#herdr-spaces-status-for-codex-cli)
-for installation and trust. After updating an existing checkout, reload the
+for the required terminal title and hook approval. After updating an existing checkout, reload the
 sidebar configuration with `herdr server reload-config`.
 
 ## Gemini CLI
