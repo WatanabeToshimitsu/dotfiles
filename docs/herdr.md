@@ -72,10 +72,10 @@ This setting is private to the clone. Other clones have separate settings.
 
 Like [Noyce's handoff](https://github.com/NoyceDev/noyce/blob/45b13982dbd1ecc79c5af31f6c7fcae80bb18de6/crates/core/src/handoff.rs#L114-L117),
 preserve a decision that would otherwise disappear from recent activity.
-Herdr asks Claude and Codex to include the agreed choice and reason in the
-existing `いま` footer. At prompt submission, if a quota window has **over
-0% and at most 15% left**, the hook also asks the current model to write a
-visible one-line note before using tools. For example:
+The handoff hook leaves the usual `いま` footer alone. It adds a request
+only when a recent reading at prompt submission shows **over 0% and at
+most 15% left**. In that case, it asks Claude or Codex to write a visible
+one-line note before using tools. For example:
 
 > 引き継ぎメモ[4ac21b] CSVは初回値を守るため先頭行を残す。次は重複IDのテストを追加する。
 

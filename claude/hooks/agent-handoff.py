@@ -97,8 +97,6 @@ def handoff_hint(source, data):
     if (source not in ("claude", "codex") or os.environ.get("AGENT_HANDOFF_CHILD")
             or not data.get("session_id") or not eligible(data) or not shareable(data.get("prompt"))):
         return
-    hint = ("For ongoing work with an agreed decision, keep the concrete choice and why in the existing "
-            "いま footer for possible handoff. Omit sensitive details. Respect required output formats.")
     with suppress(*ERRORS):
         if source == "codex":
             left = recent_codex_share(data)
@@ -107,12 +105,11 @@ def handoff_hint(source, data):
             left = offer and offer[1]
         if left is not None and 0 < left <= 15:
             prefix = note_prefix(data["session_id"], data["prompt"])
-            hint += (f" Quota is low. Before using tools, send one standalone visible progress message starting "
-                     f"exactly with '{prefix} ' followed on the same line by the agreed choice, reason and next "
-                     "step in at most 180 characters. This line may go to another agent if interrupted. "
-                     "Do not quote chat, code, tool output, personal data, secrets or permissions. "
-                     "Skip if unsafe or a specific output format is required.")
-    return hint
+            return ("Quota is low. Before using tools, send one standalone visible progress message starting "
+                    f"exactly with '{prefix} ' followed on the same line by the agreed choice, reason and next "
+                    "step in at most 180 characters. This line may go to another agent if interrupted. "
+                    "Do not quote chat, code, tool output, personal data, secrets or permissions. "
+                    "Skip if unsafe or a specific output format is required.")
 
 
 class Briefing:

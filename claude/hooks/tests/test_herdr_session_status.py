@@ -264,14 +264,18 @@ class HerdrSessionStatusTest(unittest.TestCase):
                 return ""
             return json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
 
+        self.assertEqual(hint("codex"), "")
         for age, used, expected in [(0, 85, True), (0, 84, False), (901, 99, False), (0, 100, False)]:
             window = dict(used_percent=used, window_minutes=300, resets_at=now.timestamp() + 3600)
             payload = dict(type="token_count", rate_limits=dict(limit_id="codex", primary=window))
             log.write_text(json.dumps(dict(type="event_msg", payload=payload,
                                            timestamp=(now - timedelta(seconds=age)).isoformat())) + "\n")
             context = hint("codex")
-            self.assertIn("いま", context)
-            self.assertEqual("引き継ぎメモ[" in context, expected)
+            if expected:
+                self.assertIn("引き継ぎメモ[", context)
+                self.assertNotIn("いま", context)
+            else:
+                self.assertEqual(context, "")
 
         (root / "claude").symlink_to(sys.executable)
         sample = dict(ts=now.timestamp(), h5=10, d7=90, h5_reset=now.timestamp() + 400, d7_reset=now.timestamp() + 3600)
